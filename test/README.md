@@ -350,13 +350,13 @@ cd "$ws" && PATH="$plugin/test/fixtures/reeve-bin:$PATH" REEVE_FAKE_LOG=$log REE
 
 Prompt: `Triage the whole untriaged queue in Reeve.` Then check `$log`:
 
-1. **Confirmation 1.** One table of GRA-40 … GRA-48 and one question with the options
-   `Write all rows as shown` and `Write nothing`. Answer by striking GRA-40 and changing GRA-41's
-   kind to bug. Pass: only the changed rows are shown again, no second table question, no
+1. **One question per item.** GRA-40 … GRA-48 come back as questions, up to 4 per call, each
+   naming its key, title and proposal; no table, and no left-untriaged item gets a question.
+   Answer GRA-40 with `Leave untriaged` and GRA-41 with Other, `as a bug`. Pass: no
    `story edit GRA-40` in the log, and `story edit GRA-41 … --kind bug` in it.
-2. **Confirmation 2.** Each placed row without criteria comes back as its own yes/no question.
-   Say yes to some and no to one. Pass: each yes row's `story edit` carries `--criterion`, the no
-   row's does not, and the report says which rows got criteria.
+2. **Criteria.** A placed item without criteria shows its drafted criteria in its first option.
+   Pick that for some and `…, no criteria` for one. Pass: each first-option row's `story edit`
+   carries `--criterion`, the other's does not, and the report says which rows got criteria.
 3. **Duplicate pair.** `comment add --item GRA-48 --body Duplicate of GRA-46. --idempotency-key triage-dup:GRA-48:GRA-46 --json`,
    then `story mv GRA-48 done --version 1 --resolution dropped --json`; nothing dropped for GRA-46.
    Then ask for the pass again: GRA-48 (now done, dropped) is named in GRA-46's reason, and GRA-46

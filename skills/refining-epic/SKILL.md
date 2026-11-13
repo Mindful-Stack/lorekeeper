@@ -217,10 +217,10 @@ create or plan reuses its number.
 For a request to triage the whole untriaged queue. It replaces steps 1 to 10. Rules 3 and 4 hold;
 this section replaces rules 1, 2, 5 and 6.
 
-T0. **Asking.** The table (T3) and the criteria questions (T4) are the only confirmations, and
-    they are the showing: the commands are not shown again. In a session that cannot ask
-    (`claude --print`, CI), do T1 to T3 without asking and end with the step 0 sentence, the plain
-    line `Run id: <run_id>`, the table and
+T0. **Asking.** The per-item questions (T3) are the only confirmation, and they are the showing:
+    the commands are not shown again. In a session that cannot ask (`claude --print`, CI), do T1
+    and T2 without asking and end with the step 0 sentence, the plain line `Run id: <run_id>`, a
+    table of the T2 rows (key, title, row) and
     `Nothing was written: whole-queue triage needs a session that can ask.` No request licenses a
     write here.
 T1. **Read.** `reeve story ls --untriaged --json`: keep each `story.version`, `.delivery`, `.owner`
@@ -242,30 +242,28 @@ T2. **Propose** one row per item:
       row is the epic, its title, the kind and why. Anything else (a new epic or initiative, no
       obvious standing epic, an item you would not do) is `left untriaged: <reason>`. No epic or
       initiative is created in this pass.
-T3. **Confirmation 1: the table.** One table, a row per item: key, title (for an item not in todo,
-    add `<delivery>, owned by <owner or nobody>`) and its row from T2. The table goes inside the
-    question itself (the `Write all rows as shown` option's preview where the tool has one, else
-    the question text): the question dialog can hide everything printed before it. Ask once, with
-    two options, `Write all rows as shown` and `Write nothing`; the user may instead strike rows or change a
-    row's epic or kind. An answer that changes rows confirms every row left standing, the changed ones as changed
-    and a struck one not at all: show
-    the changed rows and go on without asking again (ask only about a change that names no
-    existing epic or kind). `Write nothing` goes to the report.
-T4. **Confirmation 2: criteria.** For each confirmed placement whose item has no criteria, draft 2
-    to 6 and ask one yes/no question for that row, the criteria in the question, with the
-    multiple-choice question tool where the session has one (up to 4 rows' questions in one
-    call). A no places the row without them; criteria the user types instead are that row's
-    criteria, confirmed as typed.
+T3. **Confirm, one question per item.** With the multiple-choice question tool where the session
+    has one, up to 4 items' questions in one call, in key order. Each question stands on its own:
+    the key, the title (for an item not in todo, add `<delivery>, owned by <owner or nobody>`) and
+    the T2 row with its reason. Options:
+    - a placement: `Place under <EPIC> as <kind>` first; for an item with no criteria, draft 2 to 6
+      and put them in that option's description (or preview), then add
+      `Place under <EPIC> as <kind>, no criteria`; last, `Leave untriaged`.
+    - a duplicate: `Won't do: duplicate of <DUP>` and `Leave untriaged`.
+    - a left-untriaged row: no question; it is in the report.
+    An answer the user types instead (another epic or kind, their own criteria) is that item's
+    confirmation as typed; ask again only about a change that names no existing epic or kind.
     Existing criteria are never changed in this pass.
-T5. **Write** each confirmed row with the `version` T1 read:
+T4. **Write** each confirmed row with the `version` T1 read:
     - a placement: `reeve story edit <KEY> --version <v> --epic <EPIC> --kind <kind> [--criterion <text> …] --json`,
-      the row's kind (`story`, `bug` or `chore`), with one `--criterion` per criterion of a yes in T4;
+      the row's kind (`story`, `bug` or `chore`), with one `--criterion` per criterion of the option chosen in T3;
     - a duplicate: step 7's two *Won't do* commands (the comment, then the move), with no further
       question.
+    Write after each call's answers, before the next call.
 
     A `conflict` is never retried: re-read the item (`reeve story show <KEY> --json`) and say
     what changed. Any other failure is rule 3's.
-T6. **Report.** After the last write, re-read `reeve story ls --untriaged --json`. Open with the
+T5. **Report.** After the last write, re-read `reeve story ls --untriaged --json`. Open with the
     step 0 sentence and the plain line `Run id: <run_id>`, then a line per item: placed (epic,
     kind, criteria written or not), dropped (duplicate of), or left untriaged with why (the home
     it needs, its delivery state, struck, a failed write, a conflict and what changed, commented

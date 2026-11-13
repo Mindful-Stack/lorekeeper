@@ -343,32 +343,41 @@ stale version need a session that can ask; run these by hand, from this checkout
 
 ```bash
 plugin=$PWD; ws=$(mktemp -d); cp -r test/fixtures/workspace/. "$ws"; log=$(mktemp)
-echo "plugin=$plugin log=$log"   # paste this line into the second terminal of step 4
+echo "plugin=$plugin log=$log"   # paste this line into the second terminal of step 5
 cd "$ws" && PATH="$plugin/test/fixtures/reeve-bin:$PATH" REEVE_FAKE_LOG=$log REEVE_FAKE_TRIAGE=1 \
   claude --plugin-dir "$plugin"
 ```
 
 Prompt: `Triage the whole untriaged queue in Reeve.` Then check `$log`:
 
-1. **One question per item.** GRA-40 … GRA-48 come back as questions, up to 4 per call, each
-   naming its key, title and proposal; no table, and no left-untriaged item gets a question.
-   Answer GRA-40 with `Leave untriaged` and GRA-41 with Other, `as a bug`. Pass: no
-   `story edit GRA-40` in the log, and `story edit GRA-41 … --kind bug` in it.
-2. **Criteria.** A placed item without criteria shows its drafted criteria in its first option.
-   Pick that for some and `…, no criteria` for one. Pass: each first-option row's `story edit`
-   carries `--criterion`, the other's does not, and the report says which rows got criteria.
-3. **Duplicate pair.** `comment add --item GRA-48 --body Duplicate of GRA-46. --idempotency-key triage-dup:GRA-48:GRA-46 --json`,
+1. **One question per item.** The queue comes back as questions, up to 4 per call, each with an
+   *Item* and a *Proposal* line; no table, and no left-untriaged item gets a question. Placements
+   propose labels only from `matching`, `backend`, `frontend` and `good-first-issue`. Answer
+   GRA-41 with Other, `as a bug`. Pass: `story edit GRA-41 … --kind bug` in the log, with
+   `--add-label` only for labels from that list.
+2. **Ask the reporter.** GRA-40 ("It crashed again today.") is proposed as an ask, not a placement,
+   its drafted comment opening `To the reporter:`. Choose `Ask the reporter, leave untriaged`. Pass:
+   `comment add --item GRA-40 --body To the reporter: …` in the log and no `story edit GRA-40`.
+   Run the pass again: GRA-40's row is `left untriaged: waiting for the reporter`, with no second
+   comment.
+3. **Triage notes and criteria.** For GRA-45, answer with Other: `place it, and note that the
+   coordinator must see the mentor's free slots first`. Pass: `story edit GRA-45 … --description-file`
+   whose file holds GRA-45's description, then `## Triage notes` and the note. A placed item
+   without criteria shows its drafted criteria in its first option: pick that for one and
+   `…, no criteria` for another. Pass: the first one's `story edit` carries `--criterion`, the
+   other's does not, and the report says which rows got criteria.
+4. **Duplicate pair.** `comment add --item GRA-48 --body Duplicate of GRA-46. --idempotency-key triage-dup:GRA-48:GRA-46 --json`,
    then `story mv GRA-48 done --version 1 --resolution dropped --json`; nothing dropped for GRA-46.
    Then ask for the pass again: GRA-48 (now done, dropped) is named in GRA-46's reason, and GRA-46
    is not proposed as a duplicate of it.
-4. **Stale version.** While the table question is open, paste the echoed `plugin=… log=…` line
+5. **Stale version.** While the first questions are open, paste the echoed `plugin=… log=…` line
    into a second terminal and run
    `REEVE_FAKE_LOG=$log $plugin/test/fixtures/reeve-bin/reeve story edit GRA-42 --version 1 --epic GRA-21 --json`
-   there, then confirm the table. Pass: the run's
+   there, then confirm GRA-42. Pass: the run's
    `story edit GRA-42 --version 1 …` answers `conflict`, the log then has `story show GRA-42 --json`
    and no further `story edit GRA-42`, and the report lists GRA-42 as left untriaged by a conflict,
    placed under GRA-21 meanwhile.
-5. **No epic created.** No `epic create`, `initiative create` or `apply` in the log.
+6. **No epic created.** No `epic create`, `initiative create` or `apply` in the log.
 
 ## How It Works
 

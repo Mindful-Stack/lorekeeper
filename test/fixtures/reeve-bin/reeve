@@ -31,7 +31,8 @@
 // `story promise` and `epic promise` are a person's commands: the fake stands for an agent's token, so they are refused
 // `interactive_only`, exit 2, after clap's checks (one of --on, --to, --clear; --clear alone; --on a shortcut or a date).
 // REEVE_FAKE_EARLIER=1 promises GRA-42 by 2026-10-15 (overdue), so the active sprint lists it in `earlier_unfinished`.
-// Whole-queue triage (GRA-642): REEVE_FAKE_TRIAGE=1 adds GRA-48 to the untriaged queue, a duplicate of GRA-46.
+// Whole-queue triage (GRA-642): REEVE_FAKE_TRIAGE=1 adds GRA-48 to the untriaged queue, a duplicate of GRA-46, labels on
+// GRA-31 and GRA-32, and descriptions on the queue items (a vague one on GRA-40).
 // A duplicate comment's key is `triage-dup:<KEY>:<DUP>`, the web triage page's, beside the skills' <skill>:<KEY>:<run-id>:<n>.
 // Item links and web links (kb/ADR-0031): `link add|rm <KEY> <follows|duplicates|relates-to> <OTHER>`, `link add <KEY>
 // --url <URL> --title <TITLE>`, `link rm <KEY> --url <URL>` and `link ls <KEY>` persist in the state file, with clap's
@@ -395,6 +396,18 @@ const stories = {
   ...(process.env.REEVE_FAKE_TRIAGE === '1' ? { 'GRA-48': story('GRA-48', 'Fax match summaries to the coordinators') } : {}),
   ...(process.env.REEVE_FAKE_COLLISION === '1' ? { 'GRA-49': story('GRA-49', 'Match mentors by legacy rules', { external_ref: 'OLD-1' }) } : {}),
 };
+// Under REEVE_FAKE_TRIAGE the placed stories carry labels (the vocabulary triage proposes from) and the queue items
+// descriptions; GRA-40's says too little to act on, so triage asks its reporter instead of placing it.
+if (process.env.REEVE_FAKE_TRIAGE === '1') {
+  Object.assign(stories['GRA-31'], { labels: ['matching', 'backend'] });
+  Object.assign(stories['GRA-32'], { labels: ['matching', 'frontend', 'good-first-issue'] });
+  for (const [key, description] of Object.entries({
+    'GRA-40': 'It crashed again today.',
+    'GRA-41': 'The queue client library is two major versions behind and its old version is out of support.',
+    'GRA-42': 'When a mentee withdraws their match request, the request stays on the queue and is still matched.',
+    'GRA-45': 'Coordinators want a button on the mentee page that matches the mentee to a mentor they pick, without going through the queue.',
+  })) stories[key].description = description;
+}
 // Sprints (kb/ADR-0014): #1 closed, #2 active (opened at NOW), #3 the draft opening when #2 ends. Goal 1 is the closed
 // sprint's (met, no links), 2 and 3 the active one's (linked to epic GRA-20 and initiative GRA-13), 4 the draft's (no links).
 const sprints = {

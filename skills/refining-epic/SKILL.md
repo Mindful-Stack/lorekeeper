@@ -223,8 +223,9 @@ T0. **Asking.** The per-item questions (T3) are the only confirmation, and they 
     table of the T2 rows (key, title, row) and
     `Nothing was written: whole-queue triage needs a session that can ask.` No request licenses a
     write here.
-T1. **Read.** `reeve story ls --untriaged --json`: keep each `story.version`, `.delivery`, `.owner`
-    and `.criteria`. Then `reeve epic ls --json` and `reeve initiative ls --json`. A failed read
+T1. **Read.** `reeve story ls --untriaged --json`: keep each `story.version`, `.delivery`, `.owner`,
+    `.description`, `.labels` and `.criteria`. Then `reeve epic ls --json`, `reeve initiative ls --json`
+    and `reeve story ls --json`, whose stories' labels are the vocabulary T2 proposes from. A failed read
     stops the run, as step 1 says. An empty queue: say `The untriaged queue is empty.` and stop.
     More than 25 items: take the 25 with the lowest key numbers and say how many remain; the rest
     are outside this pass (no row, and never canonical in T2).
@@ -242,21 +243,46 @@ T2. **Propose** one row per item:
       row is the epic, its title, the kind and why. Anything else (a new epic or initiative, no
       obvious standing epic, an item you would not do) is `left untriaged: <reason>`. No epic or
       initiative is created in this pass.
+    - **Missing.** Before giving an item a home, check that its title and description (and, when
+      they fall short, its comments: `reeve comment ls --item <KEY> --json`) say what to do: for a
+      bug, what happened, where, and what was expected; for other work, what should change and for
+      whom. When they do not, the row is `ask the reporter: <what is missing>`, with a drafted
+      comment that opens `To the reporter:` and asks for each missing piece. The item gets no home
+      until that is answered. If a comment opening `To the reporter:` is already there with no answer
+      after it, the row is `left untriaged: waiting for the reporter`, and no new comment is drafted.
+    - **Labels.** For a placement, propose labels from T1's vocabulary only: the product and area
+      labels that fit, and `good-first-issue` when the vocabulary has it and the fix is small,
+      clearly described and self-contained. A label the item has is kept; none is removed.
+    - **Title.** When the title does not say what the item is about, propose a clearer one.
 T3. **Confirm, one question per item.** With the multiple-choice question tool where the session
-    has one, up to 4 items' questions in one call, in key order. Each question stands on its own:
-    the key, the title (for an item not in todo, add `<delivery>, owned by <owner or nobody>`) and
-    the T2 row with its reason. Options:
+    has one, up to 4 items' questions in one call, in key order. Each question stands on its own, one
+    line per part:
+    - **Item:** the key, the title (for an item not in todo, add `<delivery>, owned by <owner or
+      nobody>`) and one line on what it is;
+    - **Proposal:** the epic's key and title and one line on what that epic covers, the kind, the
+      labels, a new title if T2 proposes one, and why (for a duplicate, the twin's key and title; for
+      an ask, what is missing).
+    Options:
     - a placement: `Place under <EPIC> as <kind>` first; for an item with no criteria, draft 2 to 6
       and put them in that option's description (or preview), then add
       `Place under <EPIC> as <kind>, no criteria`; last, `Leave untriaged`.
+    - an ask: `Ask the reporter, leave untriaged`, the drafted comment in its description (or
+      preview), then `Leave untriaged`.
     - a duplicate: `Won't do: duplicate of <DUP>` and `Leave untriaged`.
     - a left-untriaged row: no question; it is in the report.
-    An answer the user types instead (another epic or kind, their own criteria) is that item's
-    confirmation as typed; ask again only about a change that names no existing epic or kind.
-    Existing criteria are never changed in this pass.
+    An answer the user types instead is that item's confirmation as typed: another epic, kind,
+    labels (a label outside the vocabulary only when the user names it), title or criteria. What
+    the user adds about the item itself is written into its description under `## Triage notes`
+    (the reporter's text stays as it is); when it fills what an ask was missing, propose the
+    placement and ask once more for that item. Ask again otherwise only about a change that names
+    no existing epic or kind. Existing criteria are never changed in this pass.
 T4. **Write** each confirmed row with the `version` T1 read:
-    - a placement: `reeve story edit <KEY> --version <v> --epic <EPIC> --kind <kind> [--criterion <text> …] --json`,
-      the row's kind (`story`, `bug` or `chore`), with one `--criterion` per criterion of the option chosen in T3;
+    - a placement: `reeve story edit <KEY> --version <v> --epic <EPIC> --kind <kind> [--title <title>] [--add-label <label> …] [--criterion <text> …] [--description-file <description file>] --json`,
+      the row's kind (`story`, `bug` or `chore`), one `--add-label` per new label, one
+      `--criterion` per criterion of the option chosen in T3, and the description file (the
+      description T1 read, then the `## Triage notes`) only when the user added notes;
+    - an ask: `reeve comment add --item <KEY> --body '<comment>' --idempotency-key triage-ask:<KEY>:<run_id> --json`;
+    - notes on an item left untriaged: `reeve story edit <KEY> --version <v> --description-file <description file> --json`;
     - a duplicate: step 7's two *Won't do* commands (the comment, then the move), with no further
       question.
     Write after each call's answers, before the next call.
@@ -265,8 +291,9 @@ T4. **Write** each confirmed row with the `version` T1 read:
     what changed. Any other failure is rule 3's.
 T5. **Report.** After the last write, re-read `reeve story ls --untriaged --json`. Open with the
     step 0 sentence and the plain line `Run id: <run_id>`, then a line per item: placed (epic,
-    kind, criteria written or not), dropped (duplicate of), or left untriaged with why (the home
-    it needs, its delivery state, struck, a failed write, a conflict and what changed, commented
-    but not dropped). Then the queue from the re-read, and the next step: `triage the untriaged
+    kind, labels, criteria written or not, notes added), dropped (duplicate of), asked the
+    reporter (what is missing), or left untriaged with why (the home it needs, its delivery state,
+    struck, waiting for the reporter, a failed write, a conflict and what changed, commented but
+    not dropped). Then the queue from the re-read, and the next step: `triage the untriaged
     queue again` when a row failed or conflicted or items remain beyond the 25, otherwise `refine an
     epic`.

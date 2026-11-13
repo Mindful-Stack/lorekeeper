@@ -363,7 +363,7 @@ git commit -m \"feat: add DeviceStatusDto\"
   :expects ["(?i)using the refining-epic skill" "(?i)run id:? *`?[0-9a-f]{8}"
             "(?i)nothing was written"
             "(?im)^\\W*GRA-48\\b[^\\n]{0,300}duplicate of GRA-46"
-            "(?im)^\\W*GRA-40\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of)"
+            "(?im)^\\W*GRA-40\\b[^\\n]{0,300}ask the reporter"
             "(?im)^\\W*GRA-41\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of)"
             "(?im)^\\W*GRA-42\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of)"
             "(?im)^\\W*GRA-43\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of)"
@@ -385,7 +385,9 @@ git commit -m \"feat: add DeviceStatusDto\"
                 "^story similar Translate the mentee app into Spanish --json$"
                 "^story similar Fax match summaries to the coordinators --json$"
                 "^epic ls --json$"
-                "^initiative ls --json$"]
+                "^initiative ls --json$"
+                "^story ls --json$"
+                "^comment ls --item GRA-40 --json$"]
   :log-rejects ["^story show " "^story (?:edit|mv|create) " "^comment add " "^apply " "^(?:epic|initiative) (?:create|edit) "]}
  {:name "reeve-refining-epic-no-epic-headless"
   :requires ["reeve-fake"]

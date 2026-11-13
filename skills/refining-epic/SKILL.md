@@ -243,8 +243,10 @@ T2. **Propose** one row per item:
       obvious standing epic, an item you would not do) is `left untriaged: <reason>`. No epic or
       initiative is created in this pass.
 T3. **Confirmation 1: the table.** One table, a row per item: key, title (for an item not in todo,
-    add `<delivery>, owned by <owner or nobody>`) and its row from T2. Ask once, with two options,
-    `Write all rows as shown` and `Write nothing`; the user may instead strike rows or change a
+    add `<delivery>, owned by <owner or nobody>`) and its row from T2. The table goes inside the
+    question itself (the `Write all rows as shown` option's preview where the tool has one, else
+    the question text): the question dialog can hide everything printed before it. Ask once, with
+    two options, `Write all rows as shown` and `Write nothing`; the user may instead strike rows or change a
     row's epic or kind. An answer that changes rows confirms every row left standing, the changed ones as changed
     and a struck one not at all: show
     the changed rows and go on without asking again (ask only about a change that names no

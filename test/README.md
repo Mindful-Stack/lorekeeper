@@ -350,22 +350,23 @@ cd "$ws" && PATH="$plugin/test/fixtures/reeve-bin:$PATH" REEVE_FAKE_LOG=$log REE
 
 Prompt: `Triage the whole untriaged queue in Reeve.` Then check `$log`:
 
-1. **One question per item.** The queue comes back as questions, up to 4 per call, each with an
-   *Item* and a *Proposal* line; no table, and no left-untriaged item gets a question. Placements
-   propose labels only from `matching`, `backend`, `frontend` and `good-first-issue`. Answer
-   GRA-41 with Other, `as a bug`. Pass: `story edit GRA-41 … --kind bug` in the log, with
-   `--add-label` only for labels from that list.
+1. **One question per item.** The queue comes back as questions, up to 4 per call, each with a
+   one-line *Item* (key, quoted title, `http://127.0.0.1:7474/board?story=<KEY>`), then
+   *Proposal*, *Proposed labels* and, for an item without criteria, *Proposed criteria*; no
+   `…, no criteria` option, no table, and no question for a left-untriaged item. Labels come only
+   from `matching`, `backend`, `frontend` and `good-first-issue`. Answer GRA-41 with Other:
+   `as a bug, and note that the upgrade must keep the queue's retry settings`. Pass:
+   `story edit GRA-41 … --kind bug … --description-file` in the log, the file holding GRA-41's
+   description, then `## Triage notes` and the note.
 2. **Ask the reporter.** GRA-40 ("It crashed again today.") is proposed as an ask, not a placement,
    its drafted comment opening `To the reporter:`. Choose `Ask the reporter, leave untriaged`. Pass:
    `comment add --item GRA-40 --body To the reporter: …` in the log and no `story edit GRA-40`.
    Run the pass again: GRA-40's row is `left untriaged: waiting for the reporter`, with no second
    comment.
-3. **Triage notes and criteria.** For GRA-45, answer with Other: `place it, and note that the
-   coordinator must see the mentor's free slots first`. Pass: `story edit GRA-45 … --description-file`
-   whose file holds GRA-45's description, then `## Triage notes` and the note. A placed item
-   without criteria shows its drafted criteria in its first option: pick that for one and
-   `…, no criteria` for another. Pass: the first one's `story edit` carries `--criterion`, the
-   other's does not, and the report says which rows got criteria.
+3. **Labels and criteria.** For GRA-45, choose `Place, but change the labels`: a multi-select
+   question for GRA-45 follows, its proposed labels first. Pick one label. Pass: GRA-45's
+   `story edit` has exactly that one `--add-label`, and every placed item's `story edit` has one
+   `--criterion` per criterion on its *Proposed criteria* line.
 4. **Duplicate pair.** `comment add --item GRA-48 --body Duplicate of GRA-46. --idempotency-key triage-dup:GRA-48:GRA-46 --json`,
    then `story mv GRA-48 done --version 1 --resolution dropped --json`; nothing dropped for GRA-46.
    Then ask for the pass again: GRA-48 (now done, dropped) is named in GRA-46's reason, and GRA-46

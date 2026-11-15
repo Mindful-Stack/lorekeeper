@@ -350,6 +350,7 @@ the user asks for what it does, with the command written as shown.
 
 | Command | What it does |
 |---|---|
+| `reeve auth status --json` | `value.url`: the web client's address; a story's page is `<url>/board?story=<KEY>` |
 | `reeve initiative edit <KEY> --version <n> [--title <title>] [--horizon <bucket>] --json` | renames the initiative or moves it to another horizon bucket (a bucket the planner does not have is a `validation` error) |
 | `reeve initiative discovery <KEY> --reopen --version <n> --json` / `reeve epic discovery <KEY> --reopen --version <n> --json` | reopens discovery that was marked complete |
 | `reeve epic edit <KEY> --version <n> [--title <title>] [--initiative <KEY>] --json` | renames the epic or moves it to another initiative; `--no-initiative` in place of `--initiative` detaches it (a standalone epic) |

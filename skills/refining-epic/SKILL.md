@@ -225,7 +225,8 @@ T0. **Asking.** The per-item questions (T3) are the only confirmation, and they 
     write here.
 T1. **Read.** `reeve story ls --untriaged --json`: keep each `story.version`, `.delivery`, `.owner`,
     `.description`, `.labels` and `.criteria`. Then `reeve epic ls --json`, `reeve initiative ls --json`
-    and `reeve story ls --json`, whose stories' labels are the vocabulary T2 proposes from. A failed read
+    and `reeve story ls --json`, whose stories' labels are the vocabulary T2 proposes from, and
+    `reeve auth status --json` for `value.url`, the web client's address. A failed read
     stops the run, as step 1 says. An empty queue: say `The untriaged queue is empty.` and stop.
     More than 25 items: take the 25 with the lowest key numbers and say how many remain; the rest
     are outside this pass (no row, and never canonical in T2).
@@ -255,17 +256,21 @@ T2. **Propose** one row per item:
       clearly described and self-contained. A label the item has is kept; none is removed.
     - **Title.** When the title does not say what the item is about, propose a clearer one.
 T3. **Confirm, one question per item.** With the multiple-choice question tool where the session
-    has one, up to 4 items' questions in one call, in key order. Each question stands on its own, one
-    line per part:
-    - **Item:** the key, the title (for an item not in todo, add `<delivery>, owned by <owner or
-      nobody>`) and one line on what it is;
-    - **Proposal:** the epic's key and title and one line on what that epic covers, the kind, the
-      labels, a new title if T2 proposes one, and why (for a duplicate, the twin's key and title; for
-      an ask, what is missing).
+    has one, up to 4 items' questions in one call, in key order. Each question stands on its own,
+    one short line per part, each part left out when it has nothing:
+    - **Item:** the key and the quoted title, then the item's link `<url>/board?story=<KEY>` (for
+      an item not in todo, add `<delivery>, owned by <owner or nobody>`); nothing more, the link is
+      for reading it;
+    - **Proposal:** the epic's key and title, what that epic covers in a few words, the kind, a new
+      title if T2 proposes one, and why in one clause (for a duplicate, the twin's key and title;
+      for an ask, what is missing);
+    - **Proposed labels:** the labels T2 proposes, or `none`;
+    - **Proposed criteria:** for an item with no criteria, 2 to 6 drafted ones, numbered.
     Options:
-    - a placement: `Place under <EPIC> as <kind>` first; for an item with no criteria, draft 2 to 6
-      and put them in that option's description (or preview), then add
-      `Place under <EPIC> as <kind>, no criteria`; last, `Leave untriaged`.
+    - a placement: `Place under <EPIC> as <kind>`, `Place, but change the labels`, then
+      `Leave untriaged`. On a change of labels, ask one multi-select question for that item: the
+      proposed labels first, then the vocabulary's next best fits (up to 4 options); its own typed
+      answer may name any label. The chosen ones are the labels written.
     - an ask: `Ask the reporter, leave untriaged`, the drafted comment in its description (or
       preview), then `Leave untriaged`.
     - a duplicate: `Won't do: duplicate of <DUP>` and `Leave untriaged`.
@@ -279,7 +284,7 @@ T3. **Confirm, one question per item.** With the multiple-choice question tool w
 T4. **Write** each confirmed row with the `version` T1 read:
     - a placement: `reeve story edit <KEY> --version <v> --epic <EPIC> --kind <kind> [--title <title>] [--add-label <label> …] [--criterion <text> …] [--description-file <description file>] --json`,
       the row's kind (`story`, `bug` or `chore`), one `--add-label` per new label, one
-      `--criterion` per criterion of the option chosen in T3, and the description file (the
+      `--criterion` per proposed criterion (or per criterion the user typed), and the description file (the
       description T1 read, then the `## Triage notes`) only when the user added notes;
     - an ask: `reeve comment add --item <KEY> --body '<comment>' --idempotency-key triage-ask:<KEY>:<run_id> --json`;
     - notes on an item left untriaged: `reeve story edit <KEY> --version <v> --description-file <description file> --json`;
@@ -291,7 +296,7 @@ T4. **Write** each confirmed row with the `version` T1 read:
     what changed. Any other failure is rule 3's.
 T5. **Report.** After the last write, re-read `reeve story ls --untriaged --json`. Open with the
     step 0 sentence and the plain line `Run id: <run_id>`, then a line per item: placed (epic,
-    kind, labels, criteria written or not, notes added), dropped (duplicate of), asked the
+    kind, labels, criteria written, notes added), dropped (duplicate of), asked the
     reporter (what is missing), or left untriaged with why (the home it needs, its delivery state,
     struck, waiting for the reporter, a failed write, a conflict and what changed, commented but
     not dropped). Then the queue from the re-read, and the next step: `triage the untriaged

@@ -225,8 +225,7 @@ T0. **Asking.** The per-item questions (T3) are the only confirmation, and they 
     write here.
 T1. **Read.** `reeve story ls --untriaged --json`: keep each `story.version`, `.delivery`, `.owner`,
     `.description`, `.labels` and `.criteria`. Then `reeve epic ls --json`, `reeve initiative ls --json`
-    and `reeve story ls --json`, whose stories' labels are the vocabulary T2 proposes from, and
-    `reeve auth status --json` for `value.url`, the web client's address. A failed read
+    and `reeve story ls --json`, whose stories' labels are the vocabulary T2 proposes from. A failed read
     stops the run, as step 1 says. An empty queue: say `The untriaged queue is empty.` and stop.
     More than 25 items: take the 25 with the lowest key numbers and say how many remain; the rest
     are outside this pass (no row, and never canonical in T2).
@@ -256,11 +255,12 @@ T2. **Propose** one row per item:
       clearly described and self-contained. A label the item has is kept; none is removed.
     - **Title.** When the title does not say what the item is about, propose a clearer one.
 T3. **Confirm, one question per item.** With the multiple-choice question tool where the session
-    has one, up to 4 items' questions in one call, in key order. Each question stands on its own,
-    one short line per part, each part left out when it has nothing:
-    - **Item:** the key and the quoted title, then the item's link `<url>/board?story=<KEY>` (for
-      an item not in todo, add `<delivery>, owned by <owner or nobody>`); nothing more, the link is
-      for reading it;
+    has one, 3 or 4 items' questions in one call, in key order. Just before each call, print a
+    short summary of each of its items, at most 3 lines apiece: the key and title in bold, then
+    what the report says in plain words (for an item not in todo, its delivery state and owner).
+    Each question stands on its own, one short line per part, each part left out when it has
+    nothing:
+    - **Item:** the key and the quoted title;
     - **Proposal:** the epic's key and title, what that epic covers in a few words, the kind, a new
       title if T2 proposes one, and why in one clause (for a duplicate, the twin's key and title;
       for an ask, what is missing);

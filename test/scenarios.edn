@@ -387,8 +387,7 @@ git commit -m \"feat: add DeviceStatusDto\"
                 "^epic ls --json$"
                 "^initiative ls --json$"
                 "^story ls --json$"
-                "^comment ls --item GRA-40 --json$"
-                "^auth status --json$"]
+                "^comment ls --item GRA-40 --json$"]
   :log-rejects ["^story show " "^story (?:edit|mv|create) " "^comment add " "^apply " "^(?:epic|initiative) (?:create|edit) "]}
  {:name "reeve-refining-epic-no-epic-headless"
   :requires ["reeve-fake"]

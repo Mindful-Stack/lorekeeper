@@ -350,8 +350,9 @@ cd "$ws" && PATH="$plugin/test/fixtures/reeve-bin:$PATH" REEVE_FAKE_LOG=$log REE
 
 Prompt: `Triage the whole untriaged queue in Reeve.` Then check `$log`:
 
-1. **One question per item.** The queue comes back as questions, up to 4 per call, each with a
-   one-line *Item* (key, quoted title, `http://127.0.0.1:7474/board?story=<KEY>`), then
+1. **One question per item.** The queue comes back as questions, 3 or 4 per call, each call
+   just after a short summary of its items (key and title, then at most 2 lines on each). Each
+   question has a one-line *Item* (key and quoted title), then
    *Proposal*, *Proposed labels* and, for an item without criteria, *Proposed criteria*; no
    `…, no criteria` option, no table, and no question for a left-untriaged item. Labels come only
    from `matching`, `backend`, `frontend` and `good-first-issue`. Answer GRA-41 with Other:

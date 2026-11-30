@@ -14,7 +14,8 @@
 // persist there, so later shows, lists and readiness see them like the real planner.
 // `story context` bundles the open decisions on the story's initiative, epic and the story itself, as the planner does.
 // Decisions follow Reeve CLI 0.2.0 (kb/ADR-0013): reversibility on require, edit and plans; close --decided|--withdrawn
-// with the planner's validation messages; `decision ls --queue` grouped and counted as the planner's queue.
+// with the planner's validation messages; `decision ls --queue` grouped and counted as the planner's queue, with
+// lanes, `under` and discovery rows (see `rowsOf`).
 // Sprints and goals (kb/ADR-0014): a closed sprint (#1), the active one (#2) and the draft (#3) with goals 1-4; the fake
 // stands for an agent's token, so a person's command (sprint open|close, goal add|edit|rm|confidence) is refused
 // `interactive_only`; goal link|unlink|suggest persist, and stories, story context and the active sprint's counts see them.
@@ -29,6 +30,7 @@
 // due next sprint, and every other story and epic a `promise` of null; `story ls --promised` filters on the promise's state and period as GET /stories?promised= does.
 // `story promise` and `epic promise` are a person's commands: the fake stands for an agent's token, so they are refused
 // `interactive_only`, exit 2, after clap's checks (one of --on, --to, --clear; --clear alone; --on a shortcut or a date).
+// REEVE_FAKE_EARLIER=1 promises GRA-42 by 2026-10-15 (overdue), so the active sprint lists it in `earlier_unfinished`.
 // Whole-queue triage (GRA-642): REEVE_FAKE_TRIAGE=1 adds GRA-48 to the untriaged queue, a duplicate of GRA-46.
 // A duplicate comment's key is `triage-dup:<KEY>:<DUP>`, the web triage page's, beside the skills' <skill>:<KEY>:<run-id>:<n>.
 // Item links and web links (kb/ADR-0031): `link add|rm <KEY> <follows|duplicates|relates-to> <OTHER>`, `link add <KEY>
@@ -102,7 +104,7 @@ const error = (code, message, extra = {}) => emit({ outcome: 'error', code, mess
 // What clap rejects: no envelope, the usage text on stderr, exit 1.
 const usage = (message) => { process.stderr.write(`error: ${message}\n\nFor more information, try '--help'.\n`); process.exit(1); };
 
-if (argv[0] === '--version') { process.stdout.write('reeve-planner 0.9.0-fake\n'); process.exit(0); }
+if (argv[0] === '--version') { process.stdout.write('reeve-planner 0.10.0-fake\n'); process.exit(0); }
 if (!argv.includes('--json')) error('validation', 'the fake planner answers --json calls only');
 // `--json` is a global flag taken once (crates/reeve/src/lib.rs): check it before it is filtered out of the words.
 if (argv.filter((a) => a === '--json').length > 1) usage("the argument '--json' cannot be used multiple times");
@@ -381,7 +383,10 @@ const stories = {
   'GRA-40': story('GRA-40', 'Matching crashes when a mentor has no timezone', { urgent_mark: { at: NOW, by: 'dan@example.com', reason: 'mentors cannot be matched', expires_at: '2026-11-03T09:00:00Z', active: true, done: false }, urgent_sources: [{ key: 'GRA-40', item: 'story' }] }),
   // Promised by the active sprint's end (kb/ADR-0025): its own promise, open, so `story ls --promised this-sprint` lists it.
   'GRA-41': story('GRA-41', 'Upgrade the queue client library', { promise: { own: { on: '2026-11-03', by: 'dan@example.com', at: NOW, to: 'the mentoring board' }, epic: null, on: '2026-11-03', holder: 'own', state: 'open', due: 'this_sprint', days: null } }),
-  'GRA-42': story('GRA-42', 'Drop a match request the mentee withdrew from the queue'),
+  // REEVE_FAKE_EARLIER=1 promises it by 2026-10-15, before the active sprint's range: overdue and listed as earlier_unfinished.
+  'GRA-42': story('GRA-42', 'Drop a match request the mentee withdrew from the queue', process.env.REEVE_FAKE_EARLIER === '1'
+    ? { promise: { own: { on: '2026-10-15', by: 'dan@example.com', at: NOW, to: null }, epic: null, on: '2026-10-15', holder: 'own', state: 'overdue', due: null, days: Math.floor((Date.now() - Date.parse('2026-10-15T00:00:00Z')) / 864e5) } }
+    : {}),
   'GRA-43': story('GRA-43', 'Welcome email with an onboarding checklist for new mentors'),
   'GRA-44': story('GRA-44', 'Invoice employers for programme fees'),
   'GRA-45': story('GRA-45', 'Coordinators match a mentee by hand in one click'),
@@ -635,8 +640,38 @@ const target = () => {
 // accepted; blocking, when a todo story's readiness names it; else open), groups in that order (blocking, open,
 // satisfied, closed); blocking and open by urgency (overdue first, earliest due first among them; more blocks; undated
 // first; earlier due, else earlier created; id). The summary counts blocking and open only, each blocked story once,
-// overdue on the server's UTC date.
-const queueOf = (ds) => {
+// overdue on the server's UTC date. Each entry carries its lane, `under` and `needed_in_reason`; the page order (domain/
+// queue.rs arrange) is set below.
+// Discovery rows (reeve-planning domain/queue.rs discovery_rows), as far as the fake models them: each unfinished story
+// under an item without its discovery mark is held by the nearest such item its readiness names, and `also` is the next
+// one (an epic's initiative). A row is in this_sprint with a goal reason when one of its stories serves an active-sprint
+// goal, else in beyond with the `held` reason when its initiative is in Now; any other is left out. The fake does not
+// model next_sprint, promises or the Now ranking's other rules. `keep` is the scope (`--on`: that item's row only).
+const rowsOf = (keep) => {
+  const groups = new Map();
+  for (const s of all(stories, 'story').filter((x) => x.delivery !== 'done')) {
+    const items = readinessOf(s).reasons.filter((r) => r.reason === 'ancestor_discovery_incomplete').map((r) => r.item);
+    if (!items.length) continue;
+    if (!groups.has(items[0])) groups.set(items[0], { also: items[1] ?? null, held: [] });
+    groups.get(items[0]).held.push(s);
+  }
+  const brief = (s) => ({ key: s.key, title: s.title });
+  const rows = [];
+  for (const [key, g] of groups) {
+    const x = itemsOf()[key] || initiatives[key] || epics[key];
+    if (!x || !keep(key)) continue;
+    const ini = kindOf(x) === 'initiative' ? x : x.initiative && (itemsOf()[x.initiative] || initiatives[x.initiative]);
+    const served = g.held.flatMap((s) => servedBy(s))[0];
+    const [lane, needed_in_reason] = served ? ['this_sprint', { kind: 'goal', goal_id: served.goal.id, outcome: served.goal.outcome }]
+      : ini && ini.horizon === 'Now' ? ['beyond', { kind: 'held' }] : [null, null];
+    if (!lane) continue;
+    rows.push({ key, level: kindOf(x), title: x.title, also: g.also, lane, needed_in_reason,
+      blocks: g.held.filter((s) => s.delivery === 'todo').map(brief), under_way: g.held.filter((s) => s.delivery !== 'todo').map(brief), at: 0 });
+  }
+  // this_sprint before beyond; within a lane more held stories first, then key number.
+  return rows.sort((a, b) => (a.lane !== b.lane ? (a.lane === 'this_sprint' ? -1 : 1) : (b.blocks.length - a.blocks.length) || byKeyNumber(a.key, b.key)));
+};
+const queueOf = (ds, keep = () => true) => {
   const today = new Date().toISOString().slice(0, 10);
   const todo = all(stories, 'story').filter((s) => s.delivery === 'todo');
   const blocksOf = (d) => todo.filter((s) => readinessOf(s).reasons.some((r) => r.decision_id === d.id)).map((s) => ({ key: s.key, title: s.title }));
@@ -656,7 +691,53 @@ const queueOf = (ds) => {
     : a.group === 'satisfied' ? cmp(b.decision.checked_at || '', a.decision.checked_at || '') || a.decision.id - b.decision.id : urgency(a, b)));
   const live = entries.filter((e) => e.group === 'blocking' || e.group === 'open');
   const blocking = entries.filter((e) => e.group === 'blocking');
-  return { entries, summary: { open: live.length, blocking: blocking.length, blocked_stories: new Set(blocking.flatMap((e) => e.blocks.map((b) => b.key))).size, overdue: live.filter((e) => overdue(e.decision)).length } };
+  // Lanes (QueueLane): a decision nested under a row (an open one on the row's own item) takes the row's lane; any other
+  // is closed or satisfied by its group, this_sprint when a story it holds serves an active-sprint goal, beyond when it
+  // holds any, else open. needed_in_reason: a this_sprint window's goal (the lowest id among the first goal each held
+  // story serves), nested or not; a standalone beyond entry under a Now initiative the `held` rule (the only Now rule
+  // the fake models); else null.
+  const rows = rowsOf(keep);
+  const rowOf = new Map(rows.map((r) => [r.key, r]));
+  const laneOf = (e) => (['closed', 'satisfied'].includes(e.group) ? e.group
+    : e.blocks.some((b) => servedBy(storyOf(b.key)).length) ? 'this_sprint' : e.blocks.length ? 'beyond' : 'open');
+  const goalOf = (e) => {
+    const g = e.blocks.map((b) => servedBy(storyOf(b.key))[0]).filter(Boolean).map((x) => x.goal).sort((a, b) => a.id - b.id)[0];
+    return g ? { kind: 'goal', goal_id: g.id, outcome: g.outcome } : null;
+  };
+  // Whether `key` is under the first horizon bucket (Now): the item's initiative, through a story's epic.
+  const inNow = (key) => {
+    let x = itemsOf()[key] || initiatives[key] || epics[key] || stories[key];
+    if (x && kindOf(x) === 'story') x = x.epic && (itemsOf()[x.epic] || epics[x.epic]);
+    if (x && kindOf(x) === 'epic') x = x.initiative && (itemsOf()[x.initiative] || initiatives[x.initiative]);
+    return !!x && x.horizon === 'Now';
+  };
+  const placed = entries.map((e) => {
+    const r = (e.group === 'blocking' || e.group === 'open') && rowOf.get(e.decision.on);
+    const own = laneOf(e);
+    const needed_in_reason = own === 'this_sprint' ? goalOf(e) : !r && own === 'beyond' && inNow(e.decision.on) ? { kind: 'held' } : null;
+    return { ...e, lane: r ? r.lane : own, needed_in_reason, under: r ? r.key : null };
+  });
+  // The page order (arrange): the top level (rows, and standalone decisions) by section: this sprint, next sprint, Now
+  // (beyond under a Now initiative), Later (other beyond), open, satisfied, closed. In Now the ranking (here: more held
+  // stories first) puts a row before a decision it ties, then decisions by id; elsewhere rows lead, by more held then
+  // key number, and decisions keep the order above. Each row is followed by its nested decisions, and `at` is set there.
+  const SECTIONS = ['this_sprint', 'next_sprint', 'now', 'beyond', 'open', 'satisfied', 'closed'];
+  const tops = [...rows.map((r) => ({ row: r, key: r.key, lane: r.lane, held: r.blocks.length })),
+    ...placed.filter((e) => e.under === null).map((e) => ({ entry: e, key: e.decision.on, lane: e.lane, held: e.blocks.length }))]
+    .map((t) => ({ ...t, section: SECTIONS.indexOf(t.lane === 'beyond' && inNow(t.key) ? 'now' : t.lane) }));
+  const NOW_SECTION = SECTIONS.indexOf('now');
+  tops.sort((a, b) => (a.section - b.section)
+    || (a.section === NOW_SECTION ? b.held - a.held : 0)
+    || (!!b.row - !!a.row)
+    || (a.row && b.row ? (b.held - a.held) || byKeyNumber(a.key, b.key) : 0)
+    || (!a.row && !b.row && a.section === NOW_SECTION ? a.entry.decision.id - b.entry.decision.id : 0));
+  const ordered = [];
+  for (const t of tops) {
+    if (!t.row) { ordered.push(t.entry); continue; }
+    t.row.at = ordered.length;
+    ordered.push(...placed.filter((e) => e.under === t.row.key));
+  }
+  return { entries: ordered, discoveries: rows, summary: { open: live.length, blocking: blocking.length, blocked_stories: new Set(blocking.flatMap((e) => e.blocks.map((b) => b.key))).size, overdue: live.filter((e) => overdue(e.decision)).length } };
 };
 // The planner's advisory findings (reeve-planning domain/findings.rs): computed on read, never blocking.
 const findingsOf = (item, ancestors, storyCount) => {
@@ -719,20 +800,25 @@ const countsOf = (sp) => {
   return { goals: goalsCounts, completed: done.length, upkeep_completed: done.filter((x) => !x.ids.length).length };
 };
 // A sprint's promises (kb/ADR-0025 R8), as GET /sprints/{id} derives them: every story whose effective date is after the
-// previous sprint's planned end (`promises_after`; null for the first sprint) and up to this one's, by date then key. A
-// draft has none.
+// previous sprint's planned end (`promises_after`; null for the first sprint) and up to this one's, by date then key; and
+// for the active sprint `earlier_unfinished` (GRA-648): the open or overdue ones dated on or before `promises_after`, in
+// the same order. A draft has neither; a closed sprint has no earlier list.
+const promiseRow = (s) => {
+  const p = s.promise;
+  const fact = p.holder === 'epic' ? p.epic.fact : p.own;
+  return { key: s.key, title: s.title, on: p.on, to: fact.to ?? null, holder: p.holder, epic_key: p.holder === 'epic' ? p.epic.key : null, state: p.state, done_on: s.delivery === 'done' ? NOW.slice(0, 10) : null, days: p.days };
+};
 const promisesOf = (sp) => {
-  if (sp.state === 'draft') return { promises: [], promises_after: null };
+  if (sp.state === 'draft') return { promises: [], promises_after: null, earlier_unfinished: [] };
   const prev = Object.values(sprints).filter((x) => x.state !== 'draft' && x.ends_on < sp.ends_on).sort((a, b) => (a.ends_on < b.ends_on ? 1 : -1))[0];
   const after = prev ? prev.ends_on : null;
-  const promises = all(stories, 'story').map(withPromise).filter((s) => s.promise && (after === null || s.promise.on > after) && s.promise.on <= sp.ends_on)
-    .sort((a, b) => (a.promise.on === b.promise.on ? byKeyNumber(a.key, b.key) : a.promise.on < b.promise.on ? -1 : 1))
-    .map((s) => {
-      const p = s.promise;
-      const fact = p.holder === 'epic' ? p.epic.fact : p.own;
-      return { key: s.key, title: s.title, on: p.on, to: fact.to ?? null, holder: p.holder, epic_key: p.holder === 'epic' ? p.epic.key : null, state: p.state, done_on: s.delivery === 'done' ? NOW.slice(0, 10) : null, days: p.days };
-    });
-  return { promises, promises_after: after };
+  const byDate = (a, b) => (a.promise.on === b.promise.on ? byKeyNumber(a.key, b.key) : a.promise.on < b.promise.on ? -1 : 1);
+  const promised = all(stories, 'story').map(withPromise).filter((s) => s.promise);
+  const promises = promised.filter((s) => (after === null || s.promise.on > after) && s.promise.on <= sp.ends_on).sort(byDate).map(promiseRow);
+  const earlier_unfinished = sp.state === 'active' && after !== null
+    ? promised.filter((s) => s.promise.on <= after && ['open', 'overdue'].includes(s.promise.state)).sort(byDate).map(promiseRow)
+    : [];
+  return { promises, promises_after: after, earlier_unfinished };
 };
 const viewOf = (sp) => ({ sprint: sprintDto(sp), counts: countsOf(sp), upkeep_line: 20, demo: [], ...promisesOf(sp) });
 // A goal write: the goal (not_found otherwise) and its sprint's rule, as domain/sprint.rs allow().
@@ -782,8 +868,8 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     // `sprint show` adds a closed sprint's counts at close and whether a window number changed since (kb/ADR-0014 R6).
     ok(sp.state === 'closed' ? { ...v, at_close: AT_CLOSE, changed_since_close: false } : v);
   },
-  // `sprint ls` leaves the active sprint's promises out, as GET /sprints does: `sprint show` reads them.
-  'sprint ls': () => ok({ active: { ...viewOf(activeSprint()), promises: [], promises_after: null }, draft: sprintDto(sprints[3]), closed: [sprintDto(sprints[1])] }),
+  // `sprint ls` carries the active sprint as `sprint show` answers it, its promises included, as GET /sprints does (GRA-648).
+  'sprint ls': () => ok({ active: viewOf(activeSprint()), draft: sprintDto(sprints[3]), closed: [sprintDto(sprints[1])] }),
   'goal suggest': () => ok(saveGoal({ ...goalFor(p0, 'suggest'), suggested_confidence: pos[1], suggested_note: pos[2] ?? null, suggested_at: NOW, suggested_by: 'dan@example.com' })),
   'goal link': () => {
     const g = goalFor(p0, 'link');
@@ -899,7 +985,9 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const known = (key) => !!(itemsOf()[key] || initiatives[key] || epics[key] || stories[key]);
     const scoped = f.on !== undefined || f.initiative !== undefined;
     const ds = allDecisions().filter((d) => (!f.on || d.on === f.on) && (!f.initiative || under(d.on)) && (f.on === undefined || known(f.on)));
-    if (f.queue) ok(queueOf(scoped ? ds : ds.filter((d) => !d.closed))); // unscoped, the queue leaves closed ones out
+    // Discovery rows follow the scope: --on keeps that item's row only, --initiative the initiative's and its epics'.
+    const keep = (key) => (f.on !== undefined ? key === f.on : f.initiative !== undefined ? under(key) : true);
+    if (f.queue) ok(queueOf(scoped ? ds : ds.filter((d) => !d.closed), keep)); // unscoped, the queue leaves closed ones out
     ok(ds);
   },
   'decision show': () => ok(allDecisions().find((d) => String(d.id) === p0) || error('not_found', `no decision ${p0}`)),

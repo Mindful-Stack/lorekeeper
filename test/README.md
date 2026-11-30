@@ -154,9 +154,13 @@ Answers use the planner's wire shapes:
   error), and `--decided` on a one-way decision, a close of a closed decision and an empty reason are
   `validation` errors with the planner's messages; `decision edit` changes an open decision's title,
   decider, due date and reversibility (`--no-due`, `--no-reversibility`); `decision ls --queue`
-  answers `{entries[], summary}` grouped and ordered as the planner's queue (blocking, open,
+  answers `{entries[], discoveries[], summary}` grouped and ordered as the planner's queue (blocking, open,
   satisfied, closed; overdue on today's UTC date), leaving closed decisions out unless scoped by
-  `--on` or `--initiative`, and conflicts with `--mine`; a key that names nothing lists nothing
+  `--on` or `--initiative`, and conflicts with `--mine`; each entry carries `lane` and `under`, and the
+  discovery rows are derived as `rowsOf` does (an unmarked epic or initiative holding unfinished stories:
+  `this_sprint` when one of them serves an active-sprint goal, else `beyond` with the `held` reason under a
+  Now initiative, else no row), each row leading with the open decisions on its own item nested under it;
+  the rows follow the scope (`--on`: that item's row only; `--initiative`: the initiative's and its epics'); a key that names nothing lists nothing
   (`decision ls --initiative`, `--queue`), as on the planner; a plan decision takes
   `reversibility` `one_way`/`two_way`;
 - sprints and goals as in Reeve CLI 0.3.0 (kb/ADR-0014): sprint `1` closed (goal `1`, verdict `met`, no links;
@@ -173,6 +177,8 @@ Answers use the planner's wire shapes:
   story as it was last written;
 - whole-queue triage (refining-epic): `REEVE_FAKE_TRIAGE=1` adds untriaged `GRA-48` "Fax match
   summaries to the coordinators", a duplicate of GRA-46;
+- earlier promises: `REEVE_FAKE_EARLIER=1` promises GRA-42 by 2026-10-15 (overdue), listed as the active
+  sprint's `earlier_unfinished`;
 - attachments as in Reeve CLI 0.5.0: one screenshot, id `0193a6a2-7b1c-7d2e-9f00-000000000031`
   (`match-error.png`), listed in `story context` (`attachments[]`) for GRA-31; every other story's
   `attachments` is empty. `attachment get <ID> --dir <dir>` (`--dir` required; a missing one is a usage
@@ -210,8 +216,10 @@ Answers use the planner's wire shapes:
   error) and are then refused `interactive_only` (exit 2), since the fake stands for an agent's token;
   `sprint show` lists the sprint's promises (`promises[]`, the stories whose date is after
   `promises_after`, the previous sprint's planned end, and up to the sprint's own; GRA-41 in the
-  active sprint, none in the closed first sprint or the draft) and `sprint ls` leaves the active
-  sprint's list empty, as the planner does;
+  active sprint, none in the closed first sprint or the draft) and, for the active sprint only,
+  `earlier_unfinished[]` (its open or overdue promises dated on or before `promises_after`; empty
+  unless `REEVE_FAKE_EARLIER=1`); `sprint ls` carries the active sprint as `sprint show` answers it,
+  its promises and `earlier_unfinished` included, as the planner does from 0.10.0;
 - item links and web links (kb/ADR-0031): nothing seeded has one; `link add|rm <KEY>
   <follows|duplicates|relates-to> <OTHER>`, `link add <KEY> --url <URL> --title <TITLE>`, `link rm
   <KEY> --url <URL>` and `link ls <KEY>` persist in the state file and answer the item's lists as

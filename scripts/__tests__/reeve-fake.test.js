@@ -602,6 +602,28 @@ test('decision ls --queue: an unmarked item holding unfinished stories is a disc
   const marked = call(['decision', 'ls', '--queue', '--on', 'GRA-20', '--json']).value;
   assert.deepEqual([marked.discoveries, marked.entries.map((e) => [e.decision.id, e.under])], [[], [[7, null], [8, null]]]);
 });
+test('decision ls --queue: rows and standalone decisions in lane order (this sprint, then Now, then Later), each entry with its needed_in_reason', () => {
+  const call = session();
+  // A Now initiative's epic holding a todo story: a beyond row (held). A decision on GRA-31 (a story serving goal 2) stands
+  // alone in this_sprint, so it comes before the beyond row, after GRA-20's this_sprint row and its nested #7.
+  const ini = call(['initiative', 'create', '--title', 'Mentor events', '--horizon', 'Now', '--brief', 'Events.', '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:7', '--json']).value.key;
+  const epic = call(['epic', 'create', '--initiative', ini, '--title', 'Event sign-up', '--brief', 'Sign-up.', '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:8', '--json']).value.key;
+  const s = call(['story', 'create', '--epic', epic, '--title', 'Sign up for an event', '--kind', 'story', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:9', '--json']).value.key;
+  const d = call(['decision', 'require', '--on', 'GRA-31', '--title', 'Retry count', '--decider', 'dan@example.com', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:1', '--json']).value.id;
+  const q = call(['decision', 'ls', '--queue', '--json']).value;
+  const goal2 = { kind: 'goal', goal_id: 2, outcome: 'A mentee gets a mentor within a day' };
+  assert.deepEqual(q.entries.map((e) => [e.decision.id, e.lane, e.under, e.needed_in_reason]), [[7, 'this_sprint', 'GRA-20', goal2], [d, 'this_sprint', null, goal2]]);
+  assert.deepEqual(q.discoveries.map((r) => [r.key, r.lane, r.at]), [['GRA-20', 'this_sprint', 0], [epic, 'beyond', 2]]);
+  // A decision on the Now epic's story stands alone in beyond under a Now initiative: held. It ties the row on the
+  // stories held (one each), so the row goes first; a decision under no initiative is Later, last, with no reason.
+  const now = call(['decision', 'require', '--on', s, '--title', 'Paid events', '--decider', 'dan@example.com', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:2', '--json']).value.id;
+  const later = call(['decision', 'require', '--on', 'GRA-43', '--title', 'Email provider', '--decider', 'dan@example.com', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:3', '--json']).value.id;
+  const q2 = call(['decision', 'ls', '--queue', '--json']).value;
+  assert.deepEqual(q2.entries.map((e) => [e.decision.id, e.lane, e.needed_in_reason]), [[7, 'this_sprint', goal2], [d, 'this_sprint', goal2], [now, 'beyond', { kind: 'held' }], [later, 'beyond', null]]);
+  assert.deepEqual(q2.discoveries.map((r) => [r.key, r.at]), [['GRA-20', 0], [epic, 2]]);
+  // Closed decisions (scoped) carry a null reason.
+  assert.deepEqual(call(['decision', 'ls', '--queue', '--on', 'GRA-20', '--json']).value.entries.map((e) => [e.decision.id, e.needed_in_reason]), [[7, goal2], [8, null]]);
+});
 test('a plan decision takes reversibility one_way|two_way, stored as given', () => {
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
   const call = (input) => { const r = spawnSync(fake, ['apply', '-', '--json'], { encoding: 'utf8', input: JSON.stringify(input), env: { ...process.env, REEVE_FAKE_LOG: log } }); return { status: r.status, ...JSON.parse(r.stdout) }; };

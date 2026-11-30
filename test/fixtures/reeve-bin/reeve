@@ -640,8 +640,8 @@ const target = () => {
 // accepted; blocking, when a todo story's readiness names it; else open), groups in that order (blocking, open,
 // satisfied, closed); blocking and open by urgency (overdue first, earliest due first among them; more blocks; undated
 // first; earlier due, else earlier created; id). The summary counts blocking and open only, each blocked story once,
-// overdue on the server's UTC date. Each entry carries its lane and `under`, and the discovery rows (`rowsOf`) lead,
-// each followed by the decisions nested under it.
+// overdue on the server's UTC date. Each entry carries its lane, `under` and `needed_in_reason`; the page order (domain/
+// queue.rs arrange) is set below.
 // Discovery rows (reeve-planning domain/queue.rs discovery_rows), as far as the fake models them: each unfinished story
 // under an item without its discovery mark is held by the nearest such item its readiness names, and `also` is the next
 // one (an epic's initiative). A row is in this_sprint with a goal reason when one of its stories serves an active-sprint
@@ -693,22 +693,50 @@ const queueOf = (ds, keep = () => true) => {
   const blocking = entries.filter((e) => e.group === 'blocking');
   // Lanes (QueueLane): a decision nested under a row (an open one on the row's own item) takes the row's lane; any other
   // is closed or satisfied by its group, this_sprint when a story it holds serves an active-sprint goal, beyond when it
-  // holds any, else open. Rows lead, each followed by its nested decisions (`at` is where the row goes); the
-  // standalone decisions follow in the order above.
+  // holds any, else open. needed_in_reason: a this_sprint window's goal (the lowest id among the first goal each held
+  // story serves), nested or not; a standalone beyond entry under a Now initiative the `held` rule (the only Now rule
+  // the fake models); else null.
   const rows = rowsOf(keep);
   const rowOf = new Map(rows.map((r) => [r.key, r]));
   const laneOf = (e) => (['closed', 'satisfied'].includes(e.group) ? e.group
     : e.blocks.some((b) => servedBy(storyOf(b.key)).length) ? 'this_sprint' : e.blocks.length ? 'beyond' : 'open');
+  const goalOf = (e) => {
+    const g = e.blocks.map((b) => servedBy(storyOf(b.key))[0]).filter(Boolean).map((x) => x.goal).sort((a, b) => a.id - b.id)[0];
+    return g ? { kind: 'goal', goal_id: g.id, outcome: g.outcome } : null;
+  };
+  // Whether `key` is under the first horizon bucket (Now): the item's initiative, through a story's epic.
+  const inNow = (key) => {
+    let x = itemsOf()[key] || initiatives[key] || epics[key] || stories[key];
+    if (x && kindOf(x) === 'story') x = x.epic && (itemsOf()[x.epic] || epics[x.epic]);
+    if (x && kindOf(x) === 'epic') x = x.initiative && (itemsOf()[x.initiative] || initiatives[x.initiative]);
+    return !!x && x.horizon === 'Now';
+  };
   const placed = entries.map((e) => {
     const r = (e.group === 'blocking' || e.group === 'open') && rowOf.get(e.decision.on);
-    return { ...e, lane: r ? r.lane : laneOf(e), under: r ? r.key : null };
+    const own = laneOf(e);
+    const needed_in_reason = own === 'this_sprint' ? goalOf(e) : !r && own === 'beyond' && inNow(e.decision.on) ? { kind: 'held' } : null;
+    return { ...e, lane: r ? r.lane : own, needed_in_reason, under: r ? r.key : null };
   });
+  // The page order (arrange): the top level (rows, and standalone decisions) by section: this sprint, next sprint, Now
+  // (beyond under a Now initiative), Later (other beyond), open, satisfied, closed. In Now the ranking (here: more held
+  // stories first) puts a row before a decision it ties, then decisions by id; elsewhere rows lead, by more held then
+  // key number, and decisions keep the order above. Each row is followed by its nested decisions, and `at` is set there.
+  const SECTIONS = ['this_sprint', 'next_sprint', 'now', 'beyond', 'open', 'satisfied', 'closed'];
+  const tops = [...rows.map((r) => ({ row: r, key: r.key, lane: r.lane, held: r.blocks.length })),
+    ...placed.filter((e) => e.under === null).map((e) => ({ entry: e, key: e.decision.on, lane: e.lane, held: e.blocks.length }))]
+    .map((t) => ({ ...t, section: SECTIONS.indexOf(t.lane === 'beyond' && inNow(t.key) ? 'now' : t.lane) }));
+  const NOW_SECTION = SECTIONS.indexOf('now');
+  tops.sort((a, b) => (a.section - b.section)
+    || (a.section === NOW_SECTION ? b.held - a.held : 0)
+    || (!!b.row - !!a.row)
+    || (a.row && b.row ? (b.held - a.held) || byKeyNumber(a.key, b.key) : 0)
+    || (!a.row && !b.row && a.section === NOW_SECTION ? a.entry.decision.id - b.entry.decision.id : 0));
   const ordered = [];
-  for (const r of rows) {
-    r.at = ordered.length;
-    ordered.push(...placed.filter((e) => e.under === r.key));
+  for (const t of tops) {
+    if (!t.row) { ordered.push(t.entry); continue; }
+    t.row.at = ordered.length;
+    ordered.push(...placed.filter((e) => e.under === t.row.key));
   }
-  ordered.push(...placed.filter((e) => e.under === null));
   return { entries: ordered, discoveries: rows, summary: { open: live.length, blocking: blocking.length, blocked_stories: new Set(blocking.flatMap((e) => e.blocks.map((b) => b.key))).size, overdue: live.filter((e) => overdue(e.decision)).length } };
 };
 // The planner's advisory findings (reeve-planning domain/findings.rs): computed on read, never blocking.

@@ -14,7 +14,8 @@
 // persist there, so later shows, lists and readiness see them like the real planner.
 // `story context` bundles the open decisions on the story's initiative, epic and the story itself, as the planner does.
 // Decisions follow Reeve CLI 0.2.0 (kb/ADR-0013): reversibility on require, edit and plans; close --decided|--withdrawn
-// with the planner's validation messages; `decision ls --queue` grouped and counted as the planner's queue.
+// with the planner's validation messages; `decision ls --queue` grouped and counted as the planner's queue, with
+// lanes, `under` and discovery rows (see `rowsOf`).
 // Sprints and goals (kb/ADR-0014): a closed sprint (#1), the active one (#2) and the draft (#3) with goals 1-4; the fake
 // stands for an agent's token, so a person's command (sprint open|close, goal add|edit|rm|confidence) is refused
 // `interactive_only`; goal link|unlink|suggest persist, and stories, story context and the active sprint's counts see them.
@@ -635,8 +636,38 @@ const target = () => {
 // accepted; blocking, when a todo story's readiness names it; else open), groups in that order (blocking, open,
 // satisfied, closed); blocking and open by urgency (overdue first, earliest due first among them; more blocks; undated
 // first; earlier due, else earlier created; id). The summary counts blocking and open only, each blocked story once,
-// overdue on the server's UTC date.
-const queueOf = (ds) => {
+// overdue on the server's UTC date. Each entry carries its lane and `under`, and the discovery rows (`rowsOf`) lead,
+// each followed by the decisions nested under it.
+// Discovery rows (reeve-planning domain/queue.rs discovery_rows), as far as the fake models them: each unfinished story
+// under an item without its discovery mark is held by the nearest such item its readiness names, and `also` is the next
+// one (an epic's initiative). A row is in this_sprint with a goal reason when one of its stories serves an active-sprint
+// goal, else in beyond with the `held` reason when its initiative is in Now; any other is left out. The fake does not
+// model next_sprint, promises or the Now ranking's other rules. `keep` is the scope (`--on`: that item's row only).
+const rowsOf = (keep) => {
+  const groups = new Map();
+  for (const s of all(stories, 'story').filter((x) => x.delivery !== 'done')) {
+    const items = readinessOf(s).reasons.filter((r) => r.reason === 'ancestor_discovery_incomplete').map((r) => r.item);
+    if (!items.length) continue;
+    if (!groups.has(items[0])) groups.set(items[0], { also: items[1] ?? null, held: [] });
+    groups.get(items[0]).held.push(s);
+  }
+  const brief = (s) => ({ key: s.key, title: s.title });
+  const rows = [];
+  for (const [key, g] of groups) {
+    const x = itemsOf()[key] || initiatives[key] || epics[key];
+    if (!x || !keep(key)) continue;
+    const ini = kindOf(x) === 'initiative' ? x : x.initiative && (itemsOf()[x.initiative] || initiatives[x.initiative]);
+    const served = g.held.flatMap((s) => servedBy(s))[0];
+    const [lane, needed_in_reason] = served ? ['this_sprint', { kind: 'goal', goal_id: served.goal.id, outcome: served.goal.outcome }]
+      : ini && ini.horizon === 'Now' ? ['beyond', { kind: 'held' }] : [null, null];
+    if (!lane) continue;
+    rows.push({ key, level: kindOf(x), title: x.title, also: g.also, lane, needed_in_reason,
+      blocks: g.held.filter((s) => s.delivery === 'todo').map(brief), under_way: g.held.filter((s) => s.delivery !== 'todo').map(brief), at: 0 });
+  }
+  // this_sprint before beyond; within a lane more held stories first, then key number.
+  return rows.sort((a, b) => (a.lane !== b.lane ? (a.lane === 'this_sprint' ? -1 : 1) : (b.blocks.length - a.blocks.length) || byKeyNumber(a.key, b.key)));
+};
+const queueOf = (ds, keep = () => true) => {
   const today = new Date().toISOString().slice(0, 10);
   const todo = all(stories, 'story').filter((s) => s.delivery === 'todo');
   const blocksOf = (d) => todo.filter((s) => readinessOf(s).reasons.some((r) => r.decision_id === d.id)).map((s) => ({ key: s.key, title: s.title }));
@@ -656,7 +687,25 @@ const queueOf = (ds) => {
     : a.group === 'satisfied' ? cmp(b.decision.checked_at || '', a.decision.checked_at || '') || a.decision.id - b.decision.id : urgency(a, b)));
   const live = entries.filter((e) => e.group === 'blocking' || e.group === 'open');
   const blocking = entries.filter((e) => e.group === 'blocking');
-  return { entries, summary: { open: live.length, blocking: blocking.length, blocked_stories: new Set(blocking.flatMap((e) => e.blocks.map((b) => b.key))).size, overdue: live.filter((e) => overdue(e.decision)).length } };
+  // Lanes (QueueLane): a decision nested under a row (an open one on the row's own item) takes the row's lane; any other
+  // is closed or satisfied by its group, this_sprint when a story it holds serves an active-sprint goal, beyond when it
+  // holds any, else open. Rows lead, each followed by its nested decisions (`at` is where the row goes); the
+  // standalone decisions follow in the order above.
+  const rows = rowsOf(keep);
+  const rowOf = new Map(rows.map((r) => [r.key, r]));
+  const laneOf = (e) => (['closed', 'satisfied'].includes(e.group) ? e.group
+    : e.blocks.some((b) => servedBy(storyOf(b.key)).length) ? 'this_sprint' : e.blocks.length ? 'beyond' : 'open');
+  const placed = entries.map((e) => {
+    const r = (e.group === 'blocking' || e.group === 'open') && rowOf.get(e.decision.on);
+    return { ...e, lane: r ? r.lane : laneOf(e), under: r ? r.key : null };
+  });
+  const ordered = [];
+  for (const r of rows) {
+    r.at = ordered.length;
+    ordered.push(...placed.filter((e) => e.under === r.key));
+  }
+  ordered.push(...placed.filter((e) => e.under === null));
+  return { entries: ordered, discoveries: rows, summary: { open: live.length, blocking: blocking.length, blocked_stories: new Set(blocking.flatMap((e) => e.blocks.map((b) => b.key))).size, overdue: live.filter((e) => overdue(e.decision)).length } };
 };
 // The planner's advisory findings (reeve-planning domain/findings.rs): computed on read, never blocking.
 const findingsOf = (item, ancestors, storyCount) => {
@@ -899,7 +948,9 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const known = (key) => !!(itemsOf()[key] || initiatives[key] || epics[key] || stories[key]);
     const scoped = f.on !== undefined || f.initiative !== undefined;
     const ds = allDecisions().filter((d) => (!f.on || d.on === f.on) && (!f.initiative || under(d.on)) && (f.on === undefined || known(f.on)));
-    if (f.queue) ok(queueOf(scoped ? ds : ds.filter((d) => !d.closed))); // unscoped, the queue leaves closed ones out
+    // Discovery rows follow the scope: --on keeps that item's row only, --initiative the initiative's and its epics'.
+    const keep = (key) => (f.on !== undefined ? key === f.on : f.initiative !== undefined ? under(key) : true);
+    if (f.queue) ok(queueOf(scoped ? ds : ds.filter((d) => !d.closed), keep)); // unscoped, the queue leaves closed ones out
     ok(ds);
   },
   'decision show': () => ok(allDecisions().find((d) => String(d.id) === p0) || error('not_found', `no decision ${p0}`)),

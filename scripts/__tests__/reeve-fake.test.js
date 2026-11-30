@@ -560,7 +560,7 @@ test('decision ls --queue: entries grouped blocking, open, satisfied, closed, ea
   const open = call(['decision', 'require', '--on', 'GRA-22', '--title', 'Stars or thumbs', '--decider', 'dan@example.com', '--due', '2020-01-01', '--idempotency-key', 'refining-epic:GRA-22:0a1b2c3d:1', '--json']).value.id;
   const q = call(['decision', 'ls', '--queue', '--json']);
   assert.equal(q.status, 0);
-  assert.deepEqual(Object.keys(q.value).sort(), ['entries', 'summary']);
+  assert.deepEqual(Object.keys(q.value).sort(), ['discoveries', 'entries', 'summary']);
   assert.deepEqual(q.value.entries.map((e) => [e.decision.id, e.group, e.blocks]), [
     [7, 'blocking', [{ key: 'GRA-31', title: 'Retry failed matches' }, { key: 'GRA-32', title: 'Show match history' }]],
     [open, 'open', []],
@@ -569,7 +569,7 @@ test('decision ls --queue: entries grouped blocking, open, satisfied, closed, ea
   // Scoped by --on or --initiative, closed decisions are included, last.
   assert.deepEqual(call(['decision', 'ls', '--queue', '--on', 'GRA-20', '--json']).value.entries.map((e) => [e.decision.id, e.group]), [[7, 'blocking'], [8, 'closed']]);
   assert.deepEqual(call(['decision', 'ls', '--queue', '--initiative', 'GRA-12', '--json']).value.entries.map((e) => e.group), ['blocking', 'closed']);
-  assert.deepEqual(call(['decision', 'ls', '--queue', '--on', 'GRA-999', '--json']).value, { entries: [], summary: { open: 0, blocking: 0, blocked_stories: 0, overdue: 0 } });
+  assert.deepEqual(call(['decision', 'ls', '--queue', '--on', 'GRA-999', '--json']).value, { entries: [], discoveries: [], summary: { open: 0, blocking: 0, blocked_stories: 0, overdue: 0 } });
   const mine = call(['decision', 'ls', '--queue', '--mine', '--json']);
   assert.deepEqual([mine.status, mine.stdout], [1, '']); // clap: --queue conflicts with --mine
 });
@@ -580,8 +580,27 @@ test('the queue: overdue first by due date, a blocked story counted once', () =>
   const q = call(['decision', 'ls', '--queue', '--on', 'GRA-31', '--json']).value;
   assert.deepEqual(q.entries.map((e) => e.decision.id), [b, a]); // both overdue: the earlier due date first
   const all = call(['decision', 'ls', '--queue', '--json']).value;
-  assert.deepEqual(all.entries.map((e) => e.decision.id), [b, a, 7]); // overdue before not overdue
+  assert.deepEqual(all.entries.map((e) => e.decision.id), [7, b, a]); // GRA-20's row leads its lane with #7 nested; then the standalone ones, overdue first
   assert.deepEqual(all.summary, { open: 3, blocking: 3, blocked_stories: 2, overdue: 2 }); // GRA-31 once
+});
+test('decision ls --queue: an unmarked item holding unfinished stories is a discovery row, its open decisions nested under it', () => {
+  const call = session();
+  // GRA-31 and GRA-32 are todo under GRA-20 (unmarked; its initiative GRA-12 unmarked too), which goal 2 of the active sprint links.
+  const q = call(['decision', 'ls', '--queue', '--on', 'GRA-20', '--json']).value;
+  assert.deepEqual(q.discoveries, [{ key: 'GRA-20', level: 'epic', title: 'Matching queue', also: 'GRA-12', lane: 'this_sprint',
+    needed_in_reason: { kind: 'goal', goal_id: 2, outcome: 'A mentee gets a mentor within a day' },
+    blocks: [{ key: 'GRA-31', title: 'Retry failed matches' }, { key: 'GRA-32', title: 'Show match history' }], under_way: [], at: 0 }]);
+  assert.deepEqual(q.entries.map((e) => [e.decision.id, e.lane, e.under]), [[7, 'this_sprint', 'GRA-20'], [8, 'closed', null]]); // closed never nests
+  // No goal reaches it, but its initiative is in Now: held, in beyond.
+  const ini = call(['initiative', 'create', '--title', 'Mentor events', '--horizon', 'Now', '--brief', 'Events.', '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:7', '--json']).value.key;
+  const epic = call(['epic', 'create', '--initiative', ini, '--title', 'Event sign-up', '--brief', 'Sign-up.', '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:8', '--json']).value.key;
+  const s = call(['story', 'create', '--epic', epic, '--title', 'Sign up for an event', '--kind', 'story', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:9', '--json']).value.key;
+  const now = call(['decision', 'ls', '--queue', '--on', epic, '--json']).value;
+  assert.deepEqual(now.discoveries.map((r) => [r.key, r.also, r.lane, r.needed_in_reason, r.blocks.map((b) => b.key)]), [[epic, ini, 'beyond', { kind: 'held' }, [s]]]);
+  // Marked, the epic is no row: its decision stands alone.
+  call(['epic', 'discovery', 'GRA-20', '--complete', '--version', '2', '--json']);
+  const marked = call(['decision', 'ls', '--queue', '--on', 'GRA-20', '--json']).value;
+  assert.deepEqual([marked.discoveries, marked.entries.map((e) => [e.decision.id, e.under])], [[], [[7, null], [8, null]]]);
 });
 test('a plan decision takes reversibility one_way|two_way, stored as given', () => {
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');

@@ -230,7 +230,7 @@ One exception: the comment that marks a duplicate, `Duplicate of <DUP>.` on item
 | `reeve decision ls --on <KEY> --json` | `value[]`: `id`, `on`, `on_type` (initiative, epic or story: the level of the item it is on), `title`, `decider`, `due`, `reversibility` (one_way or two_way; null = unclassified, treated as two-way), `record` (null = no record), `pr_url`, `check.kind`, `closed` (null, or `{at, by, reason, kind, via}`); closed decisions are listed too |
 | `reeve decision show <id> --json` | `value`: one decision, the same fields |
 | `reeve decision ls --initiative <KEY> --json` | `value[]`: `id`, `on`, `on_type`, `title`, `decider`, `reversibility`, `record` (null = no record), `check.kind`, `closed` (null = not closed); every decision on the initiative, on its epics and on their stories, closed ones too |
-| `reeve decision ls --queue [--on <KEY>] --json` | `value.entries[]`: `decision` (one decision, the fields of decision show), `group` (blocking, open, satisfied or closed), `lane`, `under` (null, or the key of the discovery row it sits under), `blocks[]` `{key, title}`; `value.discoveries[]`: `key`, `level`, `title`, `also`, `lane`, `needed_in_reason`, `at`, `under_way[].key`, `.title`, `blocks[]` `{key, title}`; `value.summary`: `open`, `blocking`, `blocked_stories`, `overdue` (see *The decision queue*) |
+| `reeve decision ls --queue [--on <KEY>] --json` | `value.entries[]`: `decision` (one decision, the fields of decision show), `group` (blocking, open, satisfied or closed), `lane`, `under` (null, or the key of the discovery row it sits under), `needed_in_reason`, `blocks[]` `{key, title}`; `value.discoveries[]`: `key`, `level`, `title`, `also`, `lane`, `needed_in_reason`, `at`, `under_way[].key`, `.title`, `blocks[]` `{key, title}`; `value.summary`: `open`, `blocking`, `blocked_stories`, `overdue` (see *The decision queue*) |
 | `reeve decision require --on <KEY> --title <title> --decider <email> --reversibility one-way\|two-way [--due YYYY-MM-DD] --idempotency-key <key> --json` | `value.id` |
 | `reeve decision link <id> --record <qualified id> --repo <repo> --path <path in repo> --pr <url> --household <dir> --json` | `value.check.kind` |
 | `reeve decision close <id> --decided <text> --json` / `reeve decision close <id> --withdrawn <text> --json` | `value.closed.reason`, `.kind` (decided or withdrawn), `.via` (interactive or automation: the token that closed it), `.at`, `.by`; see *Closing a decision* |
@@ -543,7 +543,7 @@ so a decision linked to one is never settled.
 ## The decision queue
 
 `reeve decision ls --queue --json` answers the planner's readiness queue: `value.entries[]`, each
-`{decision, group, lane, under, blocks[]}`, `value.discoveries[]` and `value.summary`. Read them in the order given,
+`{decision, group, lane, under, needed_in_reason, blocks[]}`, `value.discoveries[]` and `value.summary`. Read them in the order given,
 never re-sort:
 
 - **`group`**: `blocking` (open, and the readiness of at least one todo story names it), `open`

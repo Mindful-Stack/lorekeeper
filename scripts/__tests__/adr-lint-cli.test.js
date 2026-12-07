@@ -359,9 +359,11 @@ test('I: renaming a proposed record\'s slug keeps its number', (t) => {
     commitAll(w.api, w.env, 'proposal on main');
     git(w.api, w.env, 'checkout', '-q', '-b', 'pr1');
     git(w.api, w.env, 'mv', path.join(w.local, '0001-session-storage.md'), path.join(w.local, '0001-session-state.md'));
-    const r = runCli(w.root, w.env, 'check', '--base', 'main', '--ci', w.local);
+    // Without --ci: under it, the renamed proposal is an edit and fails the proposed rule.
+    const r = runCli(w.root, w.env, 'check', '--base', 'main', w.local);
     assert.equal(r.code, 0, r.stdout + r.stderr);
     assert.doesNotMatch(r.stdout, /number/);
+    assert.equal(runCli(w.root, w.env, 'check', '--base', 'main', '--ci', w.local).code, 1);
 });
 
 test('I: renaming an accepted record still fails, and a new record cannot take its number', (t) => {

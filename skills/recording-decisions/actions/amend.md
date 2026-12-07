@@ -5,7 +5,7 @@ Read `<plugin-root>/skills/recording-decisions/reference/record-format.md` and
 
 1. **Find the proposal** as `ratify.md` does (working tree, open PR branch, or
    `origin/<default>`). It must be `proposed`; a locked record takes **note a change** or
-   **replace** instead. A shared-home proposal already on the default branch (legacy) can only be
+   **replace** instead. A proposal already on the default branch (legacy) can only be
    ratified: offer **ratify**, folding the edit into the acceptance.
 2. **Edit** what the user asked and nothing else. Keep `status: proposed` and `decided_by` unless
    the user changes who takes the decision, and re-run the format's *Self-check* on the sections

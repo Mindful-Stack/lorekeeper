@@ -285,7 +285,7 @@ test('plain check warns on a new shared proposal and a ride-along; check --ci fa
     assert.equal(runCli(root, env, 'check', '--base', 'main', '--draft', shared).code, 2);
     const plain = runCli(root, env, 'check', '--base', 'main', shared);
     assert.equal(plain.code, 0, plain.stdout);
-    assert.match(plain.stdout, /proposed-shared: warning:/);
+    assert.match(plain.stdout, /proposed: warning:/);
     write(path.join(api, 'src', 'Sessions', 'Store.cs'), 'class Store { int x; }\n');
     write(path.join(api, 'docs', 'adr', '0001-session-storage.md'), makeRecord({ prefix: 'api', status: 'proposed', fm: { reversibility: 'two-way' } }));
     const local = path.join(api, 'docs', 'adr');

@@ -75,7 +75,10 @@ test('the reference and the skills write reeve commands', () => {
 test('every command parses in the fake planner', () => {
   for (const { file, cmd } of all) {
     const r = run(FAKE, argvOf(cmd));
-    assert.ok(envelopeOf(r), `${file}: the fake refused \`${cmd}\`: ${r.stderr.trim()}`);
+    const env = envelopeOf(r);
+    assert.ok(env, `${file}: the fake refused \`${cmd}\`: ${r.stderr.trim()}`);
+    // A key the planner would refuse is the command's own fault, whatever the fake's state.
+    assert.ok(!(env.code === 'validation' && /idempotency-key/.test(env.message)), `${file}: \`${cmd}\`: ${env.message}`);
   }
 });
 test('every command parses in the real reeve CLI (REEVE_REAL_BIN)', { skip: !process.env.REEVE_REAL_BIN && 'REEVE_REAL_BIN is not set' }, () => {

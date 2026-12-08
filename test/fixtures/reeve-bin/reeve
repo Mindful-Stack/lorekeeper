@@ -397,7 +397,7 @@ const stories = {
   ...(process.env.REEVE_FAKE_COLLISION === '1' ? { 'GRA-49': story('GRA-49', 'Match mentors by legacy rules', { external_ref: 'OLD-1' }) } : {}),
 };
 // Under REEVE_FAKE_TRIAGE the placed stories carry labels (the vocabulary triage proposes from) and the queue items
-// descriptions; GRA-40's says too little to act on, so triage asks its reporter instead of placing it.
+// descriptions; GRA-40's title and description say too little to act on, so triage asks its reporter instead of placing it.
 if (process.env.REEVE_FAKE_TRIAGE === '1') {
   Object.assign(stories['GRA-31'], { labels: ['matching', 'backend'] });
   Object.assign(stories['GRA-32'], { labels: ['matching', 'frontend', 'good-first-issue'] });
@@ -405,8 +405,9 @@ if (process.env.REEVE_FAKE_TRIAGE === '1') {
     'GRA-40': 'It crashed again today.',
     'GRA-41': 'The queue client library is two major versions behind and its old version is out of support.',
     'GRA-42': 'When a mentee withdraws their match request, the request stays on the queue and is still matched.',
-    'GRA-45': 'Coordinators want a button on the mentee page that matches the mentee to a mentor they pick, without going through the queue.',
+    'GRA-45': 'Coordinators want a button on the matching queue page that matches a waiting mentee to a mentor they pick.',
   })) stories[key].description = description;
+  stories['GRA-40'].title = 'Matching crashes again'; // with its description, too little to act on
 }
 // Sprints (kb/ADR-0014): #1 closed, #2 active (opened at NOW), #3 the draft opening when #2 ends. Goal 1 is the closed
 // sprint's (met, no links), 2 and 3 the active one's (linked to epic GRA-20 and initiative GRA-13), 4 the draft's (no links).

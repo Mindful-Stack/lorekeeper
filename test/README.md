@@ -365,9 +365,10 @@ item. Labels come only from `matching`, `backend`, `frontend` and `good-first-is
   there; then confirm GRA-42's placement.
 - GRA-45: `Place, but change the labels`; a multi-select question for GRA-45 follows, its
   proposed labels first. Pick one label.
-- GRA-48: `Won't do: duplicate of GRA-46`. GRA-46 gets no question.
+- GRA-48: `Won't do: duplicate of GRA-46`.
+- Any other question, in either pass: `Leave untriaged`.
 
-**Second pass.** Ask for the pass again in the same session and answer nothing.
+**Second pass.** Ask for the pass again in the same session.
 
 Then check `$log`:
 
@@ -375,11 +376,12 @@ Then check `$log`:
    then `## Triage notes` and the note.
 2. `comment add --item GRA-40 --body To the reporter: …` once, and no `story edit GRA-40`. In the
    second pass GRA-40's row is `left untriaged: waiting for the reporter`.
-3. `story edit GRA-42 --version 1 …` answers `conflict`, then `story show GRA-42 --json` and no
-   further `story edit GRA-42`; the report lists GRA-42 as left untriaged by a conflict, placed
-   under GRA-21 meanwhile.
-4. GRA-45's `story edit` has exactly the one `--add-label` picked, and every placed item's
-   `story edit` has one `--criterion` per criterion on its *Proposed criteria* line.
+3. The run's `story edit GRA-42 --version 1 --epic GRA-20 …` comes after the second terminal's,
+   then `story show GRA-42 --json` and no further `story edit GRA-42`; the first pass's report
+   lists GRA-42 as left untriaged by a conflict, placed under GRA-21 meanwhile.
+4. GRA-45's `story edit` has exactly the one `--add-label` picked and no `--criterion` (GRA-45
+   has a done criterion already, which stays); every other placed item's `story edit` has one
+   `--criterion` per criterion on its *Proposed criteria* line.
 5. `comment add --item GRA-48 --body Duplicate of GRA-46. --idempotency-key triage-dup:GRA-48:GRA-46 --json`,
    then `story mv GRA-48 done --version 1 --resolution dropped --json`; nothing dropped for GRA-46.
    In the second pass GRA-48 (now done, dropped) is named in GRA-46's reason, and GRA-46 is not

@@ -408,6 +408,7 @@ if (process.env.REEVE_FAKE_TRIAGE === '1') {
     'GRA-45': 'Coordinators want a button on the matching queue page that matches a waiting mentee to a mentor they pick.',
   })) stories[key].description = description;
   stories['GRA-40'].title = 'Matching crashes again'; // with its description, too little to act on
+  stories['GRA-45'].criteria = [{ text: 'A coordinator can pick the mentor from the queue page', done: true }]; // kept by triage
 }
 // Sprints (kb/ADR-0014): #1 closed, #2 active (opened at NOW), #3 the draft opening when #2 ends. Goal 1 is the closed
 // sprint's (met, no links), 2 and 3 the active one's (linked to epic GRA-20 and initiative GRA-13), 4 the draft's (no links).

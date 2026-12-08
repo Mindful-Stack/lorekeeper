@@ -97,7 +97,7 @@ function describe(r, ctx) {
 //   home        { kind: 'local'|'shared', prefix, coinciding }
 //   records     loadHome(...).records       strays   loadHome(...).strays
 //   strict      boolean   (grandfathered findings are errors)
-//   ci          boolean   (the merge gate: proposed-shared and ride-along are errors)
+//   ci          boolean   (the merge gate: proposed and ride-along are errors)
 //   resolveRef  (qualifiedId) -> { state: 'found'|'missing'|'unavailable', fm? }  (other homes only)
 //   base        null, or {
 //                 ref          string             (the base ref as given)
@@ -267,13 +267,12 @@ function checkRecord(home, r) {
         if (newlySet) checkSuccessorAccepted(home, r);
     }
 
-    // A warning except in the merge gate (--ci), where a proposal this change adds or edits
-    // fails; an unchanged legacy proposal on the default branch predates this rule.
-    if (h.kind === 'shared' && !h.coinciding && fm.status === 'proposed') {
-        const touched = ctx.base && (baseText === null || lf(baseText) !== lf(r.text));
+    // In any home, a warning except in the merge gate (--ci), where a proposal this change adds
+    // or edits fails; an unchanged proposal already on the default branch predates this rule.
+    if (fm.status === 'proposed') {
         home.out.push({
-            file: r.file, rule: 'proposed-shared', level: touched && ctx.ci ? 'error' : 'warning',
-            message: `a shared-home record merges only as accepted or rejected${nextStep(home.ownId(r))}`,
+            file: r.file, rule: 'proposed', level: ctx.base && !untouched && ctx.ci ? 'error' : 'warning',
+            message: `a record merges only as accepted or rejected${nextStep(home.ownId(r))}`,
         });
     }
 }

@@ -219,7 +219,7 @@ One exception: the comment that marks a duplicate, `Duplicate of <DUP>.` on item
 | `reeve epic discovery <KEY> --complete --version <n> --json` | `value.discovery_complete` |
 | `reeve initiative findings <KEY> --json` / `reeve epic findings <KEY> --json` | `value[]`, `.finding`; empty when there are none (see *Findings*) |
 | `reeve story show <KEY> --json` | `value.key`, `.title`, `.kind`, `.epic` (null = untriaged), `.delivery`, `.owner` (null = none), `.criteria[]` (each `{text, done}`), `.version`, `.links[]` (each `{type, direction, label, item: {key, level, title}}`) and `.web_links[]` (each `{id, title, url}`), both empty when there are none (see *Item links and web links*) |
-| `reeve story ls --epic <KEY> --json` / `reeve story ls --untriaged --json` | `value[]`: `{story, readiness: {ready, reasons[]}}`; `story.key`, `.title`, `.kind`, `.delivery`, `.owner` (null = none), `.criteria[]`, `.version`. Untriaged: an item of any kind with no epic that is not done (kb/ADR-0018); it is not ready until placed or closed |
+| `reeve story ls --epic <KEY> --json` / `reeve story ls --untriaged --json` | `value[]`: `{story, readiness: {ready, reasons[]}}`; `story.key`, `.title`, `.kind`, `.delivery`, `.owner` (null = none), `.description`, `.labels[]`, `.criteria[]`, `.version`. Untriaged: an item of any kind with no epic that is not done (kb/ADR-0018); it is not ready until placed or closed |
 | `reeve story similar <text> [--limit <n>] --json` | `value[]`: `{key, kind, title, epic, delivery, resolution}`, open stories and recently done ones with a like title (the text is 8 to 200 characters, the limit 1 to 10 with default 5; otherwise a validation error, exit 1); run it before filing or placing an item, to catch a duplicate |
 | `reeve story mv <KEY> <delivery> [--version <n>] [--resolution completed\|dropped] --json` | `value.delivery` (todo, in_progress, in_review, testing or done), `.resolution`, `.owner`; moving to done needs a resolution; --override is a person's (interactive tokens only), never passed by a skill. Skills move a story at the moments of work (*Moving stories*) and to close an item as dropped (a won't-do or duplicate) |
 | `reeve story create --epic <KEY> --title <title> --kind story\|bug\|chore --criterion <text> [--criterion <text> …] [--owner <email>] --idempotency-key <key> --json` | `value.key`; an owner who is not an allowed user is a `validation` error |
@@ -346,7 +346,10 @@ the pull request on that story.
 ## Other flags
 
 The commands above are what the skills run. The real CLI takes these flags too; use one only when
-the user asks for what it does, with the command written as shown.
+the user asks for what it does, with the command written as shown. Whole-queue triage
+(refining-epic) is the one skill that runs the `story edit` label, criterion and description flags
+itself: the per-item question shows the labels, criteria and notes it will write, and the user's
+answer to it is the ask.
 
 | Command | What it does |
 |---|---|

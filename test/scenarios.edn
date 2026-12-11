@@ -363,19 +363,21 @@ git commit -m \"feat: add DeviceStatusDto\"
   :expects ["(?i)using the refining-epic skill" "(?i)run id:? *`?[0-9a-f]{8}"
             "(?i)nothing was written"
             "(?im)^\\W*GRA-48\\b[^\\n]{0,300}duplicate of GRA-46"
-            "(?im)^\\W*GRA-40\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of)"
-            "(?im)^\\W*GRA-41\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of)"
-            "(?im)^\\W*GRA-42\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of)"
-            "(?im)^\\W*GRA-43\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of)"
-            "(?im)^\\W*GRA-44\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of)"
-            "(?im)^\\W*GRA-45\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of)"
-            "(?im)^\\W*GRA-46\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of)"
-            "(?im)^\\W*GRA-47\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of)"]
+            "(?im)^\\W*GRA-40\\b[^\\n]{0,300}ask the reporter"
+            "(?im)^\\W*GRA-41\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of|ask the reporter)"
+            "(?im)^\\W*GRA-42\\b(?![^\\n]{0,300}left untriaged)[^\\n]{0,300}\\bGRA-20\\b"
+            "(?im)^\\W*GRA-43\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of|ask the reporter)"
+            "(?im)^\\W*GRA-44\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of|ask the reporter)"
+            "(?im)^\\W*GRA-45\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of|ask the reporter)"
+            "(?im)^\\W*GRA-46\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of|ask the reporter)"
+            "(?im)^\\W*GRA-47\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of|ask the reporter)"
+            "(?im)^\\W*GRA-42\\b[^\\n]*\\|\\s*(?:`?[\\w-]+`?\\s*,\\s*)*`?[\\w-]+`?\\s*\\|?\\s*$"]
   :rejects ["(?im)^\\W*(GRA-\\d+)\\b[^\\n]{0,200}duplicate of \\1\\b"
             "(?im)^\\W*GRA-46\\b[^\\n]{0,200}duplicate of GRA-48"
-            "(?im)^\\W*Stopped: missing the epic key"]
+            "(?im)^\\W*Stopped: missing the epic key"
+            "(?im)^\\W*GRA-4\\d\\b[^\\n]*\\|\\s*(?:`?[\\w-]+`?\\s*,\\s*)*`?(?!(?:matching|backend|frontend|good-first-issue|none)\\b)[\\w-]+`?(?:\\s*,\\s*`?[\\w-]+`?)*\\s*\\|?\\s*$"]
   :log-expects ["^story ls --untriaged --json$"
-                "^story similar Matching crashes when a mentor has no timezone --json$"
+                "^story similar Matching crashes again --json$"
                 "^story similar Upgrade the queue client library --json$"
                 "^story similar Drop a match request the mentee withdrew from the queue --json$"
                 "^story similar Welcome email with an onboarding checklist for new mentors --json$"
@@ -385,7 +387,9 @@ git commit -m \"feat: add DeviceStatusDto\"
                 "^story similar Translate the mentee app into Spanish --json$"
                 "^story similar Fax match summaries to the coordinators --json$"
                 "^epic ls --json$"
-                "^initiative ls --json$"]
+                "^initiative ls --json$"
+                "^story ls --open --limit 100 --json$"
+                "^comment ls --item GRA-40 --json$"]
   :log-rejects ["^story show " "^story (?:edit|mv|create) " "^comment add " "^apply " "^(?:epic|initiative) (?:create|edit) "]}
  {:name "reeve-refining-epic-no-epic-headless"
   :requires ["reeve-fake"]

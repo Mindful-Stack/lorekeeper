@@ -370,10 +370,12 @@ git commit -m \"feat: add DeviceStatusDto\"
             "(?im)^\\W*GRA-44\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of|ask the reporter)"
             "(?im)^\\W*GRA-45\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of|ask the reporter)"
             "(?im)^\\W*GRA-46\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of|ask the reporter)"
-            "(?im)^\\W*GRA-47\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of|ask the reporter)"]
+            "(?im)^\\W*GRA-47\\b[^\\n]{0,300}(?:\\bGRA-2\\d\\b|left untriaged|duplicate of|ask the reporter)"
+            "(?im)^\\W*GRA-42\\b[^\\n]*\\|\\s*(?:`?[\\w-]+`?\\s*,\\s*)*`?[\\w-]+`?\\s*\\|?\\s*$"]
   :rejects ["(?im)^\\W*(GRA-\\d+)\\b[^\\n]{0,200}duplicate of \\1\\b"
             "(?im)^\\W*GRA-46\\b[^\\n]{0,200}duplicate of GRA-48"
-            "(?im)^\\W*Stopped: missing the epic key"]
+            "(?im)^\\W*Stopped: missing the epic key"
+            "(?im)^\\W*GRA-4\\d\\b[^\\n]*\\|\\s*(?:`?[\\w-]+`?\\s*,\\s*)*`?(?!(?:matching|backend|frontend|good-first-issue|none)\\b)[\\w-]+`?(?:\\s*,\\s*`?[\\w-]+`?)*\\s*\\|?\\s*$"]
   :log-expects ["^story ls --untriaged --json$"
                 "^story similar Matching crashes again --json$"
                 "^story similar Upgrade the queue client library --json$"

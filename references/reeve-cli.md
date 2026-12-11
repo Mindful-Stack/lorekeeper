@@ -346,7 +346,10 @@ the pull request on that story.
 ## Other flags
 
 The commands above are what the skills run. The real CLI takes these flags too; use one only when
-the user asks for what it does, with the command written as shown.
+the user asks for what it does, with the command written as shown. Whole-queue triage
+(refining-epic) is the one skill that runs the `story edit` label, criterion and description flags
+itself: the per-item question shows the labels, criteria and notes it will write, and the user's
+answer to it is the ask.
 
 | Command | What it does |
 |---|---|

@@ -220,7 +220,8 @@ this section replaces rules 1, 2, 5 and 6.
 T0. **Asking.** The per-item questions (T3) are the only confirmation, and they are the showing:
     the commands are not shown again. In a session that cannot ask (`claude --print`, CI), do T1
     and T2 without asking and end with the step 0 sentence, the plain line `Run id: <run_id>`, a
-    table of the T2 rows (key, title, row) and
+    table of the T2 rows with the columns key, title, row and, last, labels (the proposed labels,
+    comma-separated, or `none`) and
     `Nothing was written: whole-queue triage needs a session that can ask.` No request licenses a
     write here.
 T1. **Read.** `reeve story ls --untriaged --json`: keep each `story.version`, `.delivery`, `.owner`,

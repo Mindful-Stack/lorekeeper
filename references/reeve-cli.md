@@ -7,6 +7,14 @@ file does not mention for a command it documents.
 
 ## Detection and the binary
 
+Skills reach the planner only through this CLI, never through MCP. Never add a planner's `/mcp`
+address as an MCP server in Claude Code, Codex or another tool on the person's computer: the
+planner refuses tools that run there (kb/ADR-0029), and no admin can enable them; its MCP endpoint
+is for hosted chat apps. When the planner is absent or not signed in and the user wants to use it,
+send them to `<planner url>/cli/README.md` (or the planner's **Install the CLI** page): install the
+CLI, then, for an agent, an automation token in `REEVE_TOKEN` with the planner's address in
+`REEVE_URL`. Never ask the user to paste a token into the conversation.
+
 Run `node <plugin-root>/scripts/reeve-detect.js` once per skill invocation. It prints
 `{"present", "signed_in", "url", "email", "bin", "run_id", "update_offered", "reason"}` and always
 exits 0. Use the planner only when `present` and `signed_in` are both true; otherwise behave exactly

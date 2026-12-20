@@ -621,6 +621,7 @@ const startingBrief = (level) => {
 const storyNamed = (ref) => { const x = find(stories, ref); return kindOf(x) === 'story' ? x : error('not_found', 'not found'); };
 // Comments made in this run, stored by idempotency key like any create, in the planner's CommentDto shape.
 const comment = (id, author, body, on) => ({ id, on_story: null, on_decision: null, on_initiative: null, on_epic: null, author, body, at: NOW, external_ref: null, ...on });
+const c_field = (c) => { const [k] = Object.entries(c).filter(([n, v]) => n.startsWith('on_') && v !== null); return k ? `${k[0]}=${k[1]}` : ''; };
 const thread = (on) => {
   const [field, value] = Object.entries(on)[0];
   return Object.values(withState((st) => st.creates)).filter((c) => c && !Array.isArray(c) && 'on_decision' in c && c[field] === value);
@@ -1259,7 +1260,26 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
   // A comment is on a story, an epic, an initiative (by key, GRA-70) or a decision (by id); the answer is the thread.
   'comment add': () => {
     const on = target();
-    mint((id) => comment(id, 'dan@example.com', f.body, on));
+    for (const n of ['reply', 'split-from']) if (f[n] !== undefined && !/^\d+$/.test(f[n])) error('validation', `--${n} must be a comment id`);
+    if (f.reply !== undefined && f['split-from'] !== undefined) usage("the argument '--reply <REPLY>' cannot be used with '--split-from <SPLIT_FROM>'");
+    // Validated and written under the lock; the outcome is emitted after withState returns (error() exits the process).
+    const out = withState((st) => {
+      const key = f['idempotency-key'];
+      if (key in st.creates) return { value: st.creates[key] };
+      const comments = Object.values(st.creates).filter((c) => c && !Array.isArray(c) && 'on_decision' in c);
+      const [field, value] = Object.entries(on)[0];
+      let thread_id = null;
+      if (f.reply !== undefined) {
+        const root = comments.find((c) => String(c.id) === f.reply);
+        if (!root || c_field(root) !== `${field}=${value}` || root.thread_id !== root.id) return { fail: `--reply ${f.reply} must name the first comment of a thread on this item` };
+        thread_id = root.id;
+      }
+      if (f['split-from'] !== undefined && !comments.some((c) => String(c.id) === f['split-from'])) return { fail: `--split-from ${f['split-from']} names no comment` };
+      const id = st.next++;
+      st.creates[key] = { ...comment(id, 'dan@example.com', f.body, on), thread_id: thread_id ?? id, split_from: f['split-from'] === undefined ? null : Number(f['split-from']) };
+      return { value: st.creates[key] };
+    });
+    if (out.fail) error('validation', out.fail);
     ok(thread(on));
   },
   'comment ls': () => ok(thread(target())),

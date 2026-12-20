@@ -1278,6 +1278,16 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
         thread_id = root.id;
       }
       if (f['split-from'] !== undefined && !comments.some((c) => String(c.id) === f['split-from'])) return { fail: `--split-from ${f['split-from']} names no comment` };
+      let answered = null;
+      if (f.answers !== undefined) {
+        answered = comments.find((c) => String(c.id) === f.answers && c.ask);
+        if (!answered) return { fail: `no ask ${f.answers}` };
+        if (!answered.ask.asked.includes('dan@example.com')) return { fail: 'only a person the ask is addressed to can answer it' };
+        if (answered.ask.state !== 'open') return { fail: 'this ask is already answered or withdrawn' };
+        if (thread_id !== answered.thread_id) return { fail: `--reply ${f.reply} is not in the thread of ask ${f.answers}` };
+        answered.ask.state = 'answered';
+        answered.ask.answered_by = 'dan@example.com';
+      }
       const id = st.next++;
       st.creates[key] = { ...comment(id, 'dan@example.com', f.body, on), thread_id: thread_id ?? id, split_from: f['split-from'] === undefined ? null : Number(f['split-from']), mentions: f.mention || [], ask: f.ask ? { asked: f.ask, state: 'open', answered_by: null } : null };
       return { value: st.creates[key] };
@@ -1287,12 +1297,18 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
   },
   'comment ls': () => ok(thread(target())),
   // An ask is withdrawn once; a second withdrawal, or an id that is no ask, is refused as the server does.
-  'ask withdraw': () => withState((st) => {
-    const a = Object.values(st.creates).find((c) => c && !Array.isArray(c) && String(c.id) === p0 && c.ask) || error('not_found', `no ask ${p0}`);
-    if (a.ask.state !== 'open') error('validation', 'this ask is already answered or withdrawn');
-    a.ask.state = 'withdrawn';
+  'ask withdraw': () => {
+    // Decided under the lock, emitted after it: ok() and error() exit the process, which would skip the save and leave the lock.
+    const r = withState((st) => {
+      const a = Object.values(st.creates).find((c) => c && !Array.isArray(c) && String(c.id) === p0 && c.ask);
+      if (!a) return { code: 'not_found', message: `no ask ${p0}` };
+      if (a.ask.state !== 'open') return { code: 'validation', message: 'this ask is already answered or withdrawn' };
+      a.ask.state = 'withdrawn';
+      return {};
+    });
+    if (r.code) error(r.code, r.message);
     ok({});
-  }),
+  },
   // GET /waiting: the open asks that wait on `--on`, else on the caller.
   waiting: () => {
     const who = f.on || 'dan@example.com';

@@ -361,6 +361,27 @@ test('comment add --item comments on an initiative, an epic or a story (--story 
   assert.equal(call(['comment', 'ls', '--item', 'GRA-20', '--decision', '7', '--json']).status, 1);
   assert.equal(call(['comment', 'ls', '--json']).status, 1);
 });
+test('comment add --reply and --split-from are validated like the real CLI and persisted', () => {
+  const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
+  let n = 0;
+  const add = (args) => { const r = spawnSync(fake, ['comment', 'add', '--body', 'b', '--idempotency-key', `refining-epic:GRA-20:0a1b2c3d:${++n}`, ...args, '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } }); return { status: r.status, env: JSON.parse(r.stdout) }; };
+  const root = add(['--item', 'GRA-20']).env.value[0];
+  assert.deepEqual([root.thread_id, root.split_from], [root.id, null]);
+  const good = add(['--item', 'GRA-20', '--reply', String(root.id)]);
+  assert.equal(good.status, 0);
+  assert.deepEqual(good.env.value.map((c) => c.thread_id), [root.id, root.id]);
+  const other = add(['--item', 'GRA-12', '--reply', String(root.id)]);
+  assert.deepEqual([other.status, other.env.code], [1, 'validation']);
+  const reply = good.env.value[1];
+  assert.equal(add(['--item', 'GRA-20', '--reply', String(reply.id)]).status, 1, 'a reply is not a thread root');
+  const unknown = add(['--item', 'GRA-20', '--split-from', '9999']);
+  assert.deepEqual([unknown.status, unknown.env.code], [1, 'validation']);
+  const split = add(['--item', 'GRA-12', '--split-from', String(root.id)]);
+  assert.equal(split.status, 0);
+  const made = split.env.value.at(-1);
+  assert.deepEqual([made.split_from, made.thread_id], [root.id, made.id]);
+  assert.equal(spawnSync(fake, ['comment', 'add', '--item', 'GRA-20', '--body', 'b', '--reply', '1', '--split-from', '1', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:99', '--json'], { encoding: 'utf8' }).status, 1);
+});
 test('decision ls --initiative lists every decision on the initiative, its epics and their stories, each with on_type', () => {
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
   const call = (args) => spawnSync(fake, args, { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } });

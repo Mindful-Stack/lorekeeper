@@ -146,7 +146,7 @@ const SPEC = {
   'decision link': { pos: 1, val: ['record', 'repo', 'path', 'pr', 'household'], req: ['record', 'repo', 'path'] },
   'decision close': { pos: 1, val: ['decided', 'withdrawn'] }, // exactly one (clap's `outcome` group)
   'decision edit': { pos: 1, val: ['version', 'title', 'decider', 'due', 'reversibility'], bool: ['no-due', 'no-reversibility'], req: ['version'] },
-  'comment add': { pos: 0, val: ['idempotency-key', 'item', 'story', 'decision', 'body'], req: ['idempotency-key', 'body'] },
+  'comment add': { pos: 0, val: ['idempotency-key', 'item', 'story', 'decision', 'body', 'reply', 'split-from'], bool: ['no-agent'], req: ['idempotency-key', 'body'] },
   'comment ls': { pos: 0, val: ['item', 'story', 'decision'] },
   search: { pos: 1, variadic: true },
   apply: { pos: 1 }, // `reeve apply <FILE>` (GRA-66): a plan, YAML or JSON (the fake reads JSON only); `-` reads stdin // `reeve search <TEXT>...`: several words are one phrase
@@ -252,7 +252,7 @@ if (cmd === 'decision ls' && f.queue && f.mine) usage("the argument '--queue' ca
 // `--story` is an alias of `--item` (GRA-70); a comment is on exactly one item or decision.
 if (f.story !== undefined) { if (f.item !== undefined) usage("the argument '--item' cannot be used multiple times"); f.item = f.story; delete f.story; }
 if (cmd.startsWith('comment ') && !f.item === !f.decision) usage('pass exactly one of --item and --decision');
-for (const [a, b] of [['epic', 'no-epic'], ['owner', 'no-owner'], ['target-month', 'no-target-month'], ['due', 'no-due'], ['reversibility', 'no-reversibility'], ['initiative', 'no-initiative'], ['on', 'initiative'], ['brief', 'brief-file'], ['description', 'description-file'], ['body', 'body-file'], ['brief', 'template'], ['brief-file', 'template'], ['template', 'no-template']]) if (a in f && b in f) usage(`the argument '--${a}' cannot be used with '--${b}'`);
+for (const [a, b] of [['epic', 'no-epic'], ['owner', 'no-owner'], ['target-month', 'no-target-month'], ['due', 'no-due'], ['reversibility', 'no-reversibility'], ['initiative', 'no-initiative'], ['on', 'initiative'], ['brief', 'brief-file'], ['description', 'description-file'], ['body', 'body-file'], ['brief', 'template'], ['brief-file', 'template'], ['template', 'no-template'], ['reply', 'split-from']]) if (a in f && b in f) usage(`the argument '--${a}' cannot be used with '--${b}'`);
 // --brief-file / --description-file (GRA-65): the file's contents unchanged, `-` reads stdin. The CLI reads it before
 // any request, so a file it cannot read is its own error and nothing reaches the planner (not logged).
 const readText = (file) => {
@@ -621,6 +621,7 @@ const startingBrief = (level) => {
 const storyNamed = (ref) => { const x = find(stories, ref); return kindOf(x) === 'story' ? x : error('not_found', 'not found'); };
 // Comments made in this run, stored by idempotency key like any create, in the planner's CommentDto shape.
 const comment = (id, author, body, on) => ({ id, on_story: null, on_decision: null, on_initiative: null, on_epic: null, author, body, at: NOW, external_ref: null, ...on });
+const c_field = (c) => { const [k] = Object.entries(c).filter(([n, v]) => n.startsWith('on_') && v !== null); return k ? `${k[0]}=${k[1]}` : ''; };
 const thread = (on) => {
   const [field, value] = Object.entries(on)[0];
   return Object.values(withState((st) => st.creates)).filter((c) => c && !Array.isArray(c) && 'on_decision' in c && c[field] === value);
@@ -1259,7 +1260,26 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
   // A comment is on a story, an epic, an initiative (by key, GRA-70) or a decision (by id); the answer is the thread.
   'comment add': () => {
     const on = target();
-    mint((id) => comment(id, 'dan@example.com', f.body, on));
+    for (const n of ['reply', 'split-from']) if (f[n] !== undefined && !/^\d+$/.test(f[n])) error('validation', `--${n} must be a comment id`);
+    if (f.reply !== undefined && f['split-from'] !== undefined) usage("the argument '--reply <REPLY>' cannot be used with '--split-from <SPLIT_FROM>'");
+    // Validated and written under the lock; the outcome is emitted after withState returns (error() exits the process).
+    const out = withState((st) => {
+      const key = f['idempotency-key'];
+      if (key in st.creates) return { value: st.creates[key] };
+      const comments = Object.values(st.creates).filter((c) => c && !Array.isArray(c) && 'on_decision' in c);
+      const [field, value] = Object.entries(on)[0];
+      let thread_id = null;
+      if (f.reply !== undefined) {
+        const root = comments.find((c) => String(c.id) === f.reply);
+        if (!root || c_field(root) !== `${field}=${value}` || root.thread_id !== root.id) return { fail: `--reply ${f.reply} must name the first comment of a thread on this item` };
+        thread_id = root.id;
+      }
+      if (f['split-from'] !== undefined && !comments.some((c) => String(c.id) === f['split-from'])) return { fail: `--split-from ${f['split-from']} names no comment` };
+      const id = st.next++;
+      st.creates[key] = { ...comment(id, 'dan@example.com', f.body, on), thread_id: thread_id ?? id, split_from: f['split-from'] === undefined ? null : Number(f['split-from']) };
+      return { value: st.creates[key] };
+    });
+    if (out.fail) error('validation', out.fail);
     ok(thread(on));
   },
   'comment ls': () => ok(thread(target())),

@@ -382,6 +382,54 @@ test('comment add --reply and --split-from are validated like the real CLI and p
   assert.deepEqual([made.split_from, made.thread_id], [root.id, made.id]);
   assert.equal(spawnSync(fake, ['comment', 'add', '--item', 'GRA-20', '--body', 'b', '--reply', '1', '--split-from', '1', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:99', '--json'], { encoding: 'utf8' }).status, 1);
 });
+const askFixture = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-'));
+  const log = path.join(dir, 'log');
+  let n = 0;
+  const call = (args) => { const r = spawnSync(fake, [...args, '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } }); return { status: r.status, env: JSON.parse(r.stdout) }; };
+  const add = (args) => call(['comment', 'add', '--item', 'GRA-20', '--body', 'b', '--idempotency-key', `refining-epic:GRA-20:0a1b2c3d:${++n}`, ...args]);
+  const waiting = (args = []) => call(['waiting', ...args]).env.value.map((w) => w.ask);
+  return { dir, log, call, add, waiting };
+};
+test('ask withdraw is saved under the lock: the ask leaves waiting, a second withdraw is refused, no lock file is left', () => {
+  const { dir, call, add, waiting } = askFixture();
+  const ask = add(['--ask', 'dan@example.com']).env.value[0];
+  assert.deepEqual(waiting(), [ask.id]);
+  assert.deepEqual(call(['ask', 'withdraw', String(ask.id)]).env, { outcome: 'ok', value: {} });
+  assert.deepEqual(waiting(), []);
+  const again = call(['ask', 'withdraw', String(ask.id)]);
+  assert.deepEqual([again.status, again.env.code, again.env.message], [1, 'validation', 'this ask is already answered or withdrawn']);
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.lock')), []);
+});
+test('comment add --answers: the first answer by a person asked closes the ask; others are refused', () => {
+  const { dir, call, add, waiting } = askFixture();
+  const ask = add(['--ask', 'dan@example.com']).env.value[0];
+  const other = add([]).env.value.at(-1); // another thread on the same item
+  const elsewhere = add(['--reply', String(other.id), '--answers', String(ask.id)]);
+  assert.deepEqual([elsewhere.status, elsewhere.env.code], [1, 'validation']);
+  assert.deepEqual(waiting(), [ask.id], 'a refused answer leaves the ask open');
+  const key = 'refining-epic:GRA-20:0a1b2c3d:50';
+  const answer = (k) => call(['comment', 'add', '--item', 'GRA-20', '--body', 'yes', '--reply', String(ask.id), '--answers', String(ask.id), '--idempotency-key', k]);
+  const first = answer(key);
+  assert.equal(first.status, 0);
+  const closed = first.env.value.find((c) => c.id === ask.id).ask;
+  assert.deepEqual([closed.state, closed.answered_by], ['answered', 'dan@example.com']);
+  assert.deepEqual(waiting(), []);
+  const second = answer('refining-epic:GRA-20:0a1b2c3d:51');
+  assert.deepEqual([second.status, second.env.code, second.env.message], [1, 'validation', 'this ask is already answered or withdrawn']);
+  assert.deepEqual(answer(key).env, first.env, 'a replay of the same key returns the first answer');
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.lock')), []);
+});
+test('comment add --answers is refused for a person who was not asked, and for a withdrawn ask', () => {
+  const { call, add, waiting } = askFixture();
+  const theirs = add(['--ask', 'mia@example.com']).env.value[0];
+  const refused = add(['--reply', String(theirs.id), '--answers', String(theirs.id)]);
+  assert.deepEqual([refused.status, refused.env.code], [1, 'validation']);
+  assert.deepEqual(waiting(['--on', 'mia@example.com']), [theirs.id], 'still waiting on mia');
+  const mine = add(['--ask', 'dan@example.com']).env.value.at(-1);
+  call(['ask', 'withdraw', String(mine.id)]);
+  assert.equal(add(['--reply', String(mine.id), '--answers', String(mine.id)]).env.message, 'this ask is already answered or withdrawn');
+});
 test('decision ls --initiative lists every decision on the initiative, its epics and their stories, each with on_type', () => {
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
   const call = (args) => spawnSync(fake, args, { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } });

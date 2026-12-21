@@ -139,6 +139,55 @@ function parsePatchPaths(patch) {
     return [...paths];
 }
 
+// The lines a patch adds, by the path of the file that receives them: hunks are counted as in
+// parsePatchPaths, so an added `+++ …` line is content. A deleted file receives nothing.
+function parsePatchAdditions(patch) {
+    const added = new Map();
+    let file = null;
+    let prefixed = true;
+    let oldLeft = 0;
+    let newLeft = 0;
+    for (const line of patch.replace(/\r\n/g, '\n').split('\n')) {
+        if (oldLeft > 0 || newLeft > 0) {
+            if (line.startsWith('diff ')) {
+                oldLeft = 0;
+                newLeft = 0;
+            } else {
+                if (line.startsWith('-')) oldLeft--;
+                else if (line.startsWith('+')) {
+                    newLeft--;
+                    if (file) added.get(file).push(line.slice(1));
+                } else if (!line.startsWith('\\')) {
+                    oldLeft--;
+                    newLeft--;
+                }
+                continue;
+            }
+        }
+        if (line.startsWith('diff ')) {
+            file = null;
+            const sp = line.startsWith('diff --git ') && splitGitHeader(line.slice('diff --git '.length));
+            prefixed = sp ? sp.prefixed : true;
+            continue;
+        }
+        if (line.startsWith('@@')) {
+            const m = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+            oldLeft = m ? (m[1] === undefined ? 1 : Number(m[1])) : Infinity;
+            newLeft = m ? (m[2] === undefined ? 1 : Number(m[2])) : Infinity;
+            continue;
+        }
+        const m = /^\+\+\+ (.+)$/.exec(line);
+        if (!m) continue;
+        const q = readQuoted(m[1]);
+        const name = q ? q.value : m[1].replace(/\t.*$/, '');
+        file = name === '/dev/null' ? null : (prefixed ? name.replace(PREFIX, '') : name);
+        if (file && !added.has(file)) added.set(file, []);
+    }
+    return added;
+}
+
+const RECORD_ID = /[A-Za-z0-9._-]+\/ADR-\d{4}/g;
+
 // Strips HTML comments from the whole body first, so a template's example ids inside
 // `<!-- ... -->` are never read as citations and a commented-out `## Decisions` heading
 // does not count as the section either. Only closed comments: an unclosed `<!--` is usually
@@ -155,12 +204,14 @@ function parseCitedIds(prBody) {
     const rest = lines.slice(start + 1);
     const stop = rest.findIndex((l) => /^#{1,6}\s/.test(l));
     const text = (stop === -1 ? rest : rest.slice(0, stop)).join('\n');
-    return [...new Set(text.match(/[A-Za-z0-9._-]+\/ADR-\d{4}/g) || [])];
+    return [...new Set(text.match(RECORD_ID) || [])];
 }
 
 // candidates: [{ id, kind: 'local'|'shared', status, file, scope: string[] }]
-// Returns [{ id, home: 'local'|'shared'|null, status, file, reasons: ['scope'|'cited'] }], sorted by id.
-function select({ candidates, repo, paths, cited }) {
+// `mentioned`: ids a changed record names (a pull request to the team KB); one resolving nowhere is
+// dropped, since its home may simply not be on disk.
+// Returns [{ id, home: 'local'|'shared'|null, status, file, reasons: ['scope'|'cited'|'mentioned'] }], sorted by id.
+function select({ candidates, repo, paths, cited, mentioned = [] }) {
     const out = [];
     for (const c of candidates) {
         const reasons = [];
@@ -171,6 +222,7 @@ function select({ candidates, repo, paths, cited }) {
                 .map((s) => s.slice(repo.length + 1));
         if (paths.some((p) => globs.some((g) => matchesGlob(p, g)))) reasons.push('scope');
         if (cited.includes(c.id)) reasons.push('cited');
+        if (mentioned.includes(c.id)) reasons.push('mentioned');
         if (reasons.length) out.push({ id: c.id, home: c.kind, status: c.status, file: c.file, reasons });
     }
     // A cited id that resolves nowhere is reported, not dropped: the reviewer must see it.
@@ -181,4 +233,4 @@ function select({ candidates, repo, paths, cited }) {
     return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-module.exports = { parsePatchPaths, parseCitedIds, select };
+module.exports = { parsePatchPaths, parsePatchAdditions, parseCitedIds, select, RECORD_ID };

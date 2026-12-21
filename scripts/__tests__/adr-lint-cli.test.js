@@ -353,6 +353,82 @@ test('GRA-921: a name the manifest does not declare is still not a repo', (t) =>
     assert.match(r.stderr, /repo wiki is not in household\.json/);
 });
 
+// A pull request to the team KB that adds a record: its added lines name a shared record in
+// frontmatter, a code repo's record in the body, and a record that exists nowhere. A removed
+// line and a learning (not a record) name others, and the code record's scope matches anything.
+function kbRecordPullRequest(t) {
+    const w = workspace(t);
+    write(path.join(w.shared, '0001-session-storage.md'), makeRecord());
+    write(path.join(w.shared, '0002-record-format.md'), makeRecord({ number: '0002' }));
+    write(path.join(w.shared, '0004-cache.md'), makeRecord({ number: '0004' }));
+    write(path.join(w.local, '0001-session-storage.md'), makeRecord({ prefix: 'api', fm: { scope: ['**'] } }));
+    w.patch = path.join(w.root, 'change.patch');
+    write(w.patch, [
+        'diff --git a/knowledge/adrs/0003-new.md b/knowledge/adrs/0003-new.md',
+        'new file mode 100644',
+        '--- /dev/null',
+        '+++ b/knowledge/adrs/0003-new.md',
+        '@@ -0,0 +1,4 @@',
+        '+id: kb/ADR-0003',
+        '+depends_on: [kb/ADR-0001]',
+        '+R1 follows api/ADR-0001 R2 and other/ADR-0009.',
+        '+--- not a header, a line of the record',
+        'diff --git a/knowledge/adrs/0002-record-format.md b/knowledge/adrs/0002-record-format.md',
+        '--- a/knowledge/adrs/0002-record-format.md',
+        '+++ b/knowledge/adrs/0002-record-format.md',
+        '@@ -1,1 +1,1 @@',
+        '-related: [kb/ADR-0004]',
+        '+related: []',
+        'diff --git a/knowledge/learnings/cache.md b/knowledge/learnings/cache.md',
+        '--- a/knowledge/learnings/cache.md',
+        '+++ b/knowledge/learnings/cache.md',
+        '@@ -1,0 +1,1 @@',
+        '+See kb/ADR-0004.',
+        '',
+    ].join('\n'));
+    return w;
+}
+
+test('GRA-921: a team KB pull request selects the records its changed records mention, in any home on disk', (t) => {
+    const w = kbRecordPullRequest(t);
+    const r = runCli(w.kb, w.env, 'select', '--repo', 'lore', '--diff', w.patch, '--json');
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    // Not kb/ADR-0004 (a removed line, a learning), not other/ADR-0009 (nowhere on disk), not
+    // kb/ADR-0002 (the pull request changes it), and api/ADR-0001 by mention, never by its scope.
+    assert.deepEqual(JSON.parse(r.stdout).candidates.map((c) => [c.id, c.home, c.reasons]), [
+        ['api/ADR-0001', 'local', ['mentioned']],
+        ['kb/ADR-0001', 'shared', ['mentioned']],
+    ]);
+});
+
+test('GRA-921: verdict asks the review to cover the records a team KB pull request mentions', (t) => {
+    const w = kbRecordPullRequest(t);
+    const file = path.join(w.root, 'findings.json');
+    write(file, JSON.stringify({ coverage: { checked: ['kb/ADR-0001'], notReviewed: [] }, findings: [] }));
+    const short = runCli(w.kb, w.env, 'verdict', '--findings', file, '--diff', w.patch, '--repo', 'lore');
+    assert.equal(short.code, 2, short.stdout + short.stderr);
+    assert.match(short.stderr, /api\/ADR-0001/);
+    write(file, JSON.stringify({ coverage: { checked: ['api/ADR-0001', 'kb/ADR-0001'], notReviewed: [] }, findings: [] }));
+    const ok = runCli(w.kb, w.env, 'verdict', '--findings', file, '--diff', w.patch, '--repo', 'lore');
+    assert.equal(ok.code, 0, ok.stdout + ok.stderr);
+});
+
+test('GRA-921: a code repo pull request does not select by mention', (t) => {
+    const w = kbRecordPullRequest(t);
+    const patch = path.join(w.root, 'code.patch');
+    write(patch, [
+        'diff --git a/docs/adr/0002-new.md b/docs/adr/0002-new.md',
+        '--- /dev/null',
+        '+++ b/docs/adr/0002-new.md',
+        '@@ -0,0 +1,1 @@',
+        '+depends_on: [kb/ADR-0004]',
+        '',
+    ].join('\n'));
+    const r = runCli(w.api, w.env, 'select', '--diff', patch, '--json');
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout).candidates.map((c) => c.id), ['api/ADR-0001']);
+});
+
 test('I3: --base: a record accepted on the base after branching cannot be rewritten', (t) => {
     const w = workspace(t);
     const file = path.join(w.local, '0001-session-storage.md');

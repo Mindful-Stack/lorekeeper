@@ -9,7 +9,7 @@ const { asList, isEmpty } = require('./frontmatter');
 const R = require('./records');
 const H = require('./homes');
 const G = require('./git');
-const { parsePatchPaths, parseCitedIds, select } = require('./select');
+const { parsePatchPaths, parsePatchAdditions, parseCitedIds, select, RECORD_ID } = require('./select');
 
 class SelectionError extends Error {}
 
@@ -33,6 +33,20 @@ function kbHome(homes, repo) {
     if (homes.mode !== 'household' || repo !== homes.teamKb) return null;
     const co = homes.localHomes.find((h) => h.coinciding);
     return co ? { dir: co.dir, prefix: co.repo, citedOnly: true } : { dir: homes.sharedHome, prefix: 'kb' };
+}
+
+// The ids a team KB pull request's changed records name on the lines it adds, and the paths of
+// those records, which are what is under review rather than what binds it.
+function kbMentions(homes, kb, diffText) {
+    const dir = path.relative(homes.sharedRoot, kb.dir).split(path.sep).join('/');
+    const ids = new Set();
+    const changed = [];
+    for (const [file, lines] of parsePatchAdditions(diffText || '')) {
+        if (path.posix.dirname(file) !== dir || !R.FILE_RE.test(path.posix.basename(file))) continue;
+        changed.push(path.join(homes.sharedRoot, file));
+        for (const id of lines.join('\n').match(RECORD_ID) || []) ids.add(id);
+    }
+    return { ids: [...ids], changed };
 }
 
 function kbNames(homes) {
@@ -74,10 +88,15 @@ function selectFor({ cwd, repo: wanted, diffText, paths: given, prBody }) {
         }
     };
     if (local) add(local.dir, 'local', repo);
-    if (kb) add(kb.dir, 'shared', kb.prefix, !!kb.citedOnly);
-    else if (homes.sharedHome && !(local && local.coinciding)) add(homes.sharedHome, 'shared', 'kb');
+    if (kb) {
+        add(kb.dir, 'shared', kb.prefix, !!kb.citedOnly);
+        // A KB record may name any home's records; those on disk can be selected, by id only.
+        for (const h of homes.localHomes) if (!h.coinciding && fs.existsSync(h.dir)) add(h.dir, 'local', h.repo, true);
+    } else if (homes.sharedHome && !(local && local.coinciding)) add(homes.sharedHome, 'shared', 'kb');
     const paths = given || parsePatchPaths(diffText);
-    const picked = select({ candidates, repo, paths, cited: parseCitedIds(prBody || '') });
+    const m = kb ? kbMentions(homes, kb, diffText) : { ids: [], changed: [] };
+    const mentioned = m.ids.filter((id) => !candidates.some((c) => c.id === id && m.changed.some((f) => H.sameDir(f, c.file))));
+    const picked = select({ candidates, repo, paths, cited: parseCitedIds(prBody || ''), mentioned });
     return { repo, homes, picked, candidates };
 }
 

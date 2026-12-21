@@ -358,7 +358,9 @@ exec node "$plugin/scripts/adr-lint.js" check --home local --base origin/main do
 ### Enforcing decisions in review and CI
 
 `/lore:review` selects the records a change touches (`adr-lint select`), has the architect check
-the code against them, and asks `adr-lint verdict` whether anything blocks:
+the code against them, and asks `adr-lint verdict` whether anything blocks. A pull request to the
+team KB is mostly records, so it also selects every record its changed records name on the lines
+they add, from any home on disk, and the architect checks the records against each other:
 
 | Finding | Severity |
 |---|---|

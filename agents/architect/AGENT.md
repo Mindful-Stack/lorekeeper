@@ -26,7 +26,9 @@ another team's KB — and numbered rules in its Decision (`R1`, `R2`, …), cite
   status, file, reasons, title, description, scope, record }] }`. `record` is the record's full
   text, so no separate Read is needed. `kind` is `adr` (other document kinds may appear later; ignore any
   you do not know). `reasons` holds `scope` when the record's scope matches a changed or planned
-  path and `cited` when the PR cites it. Status `missing` means a cited id that resolves nowhere.
+  path, `cited` when the PR cites it, and `mentioned` when a record the PR changes names it (a
+  pull request to the team KB, whose diff is the records themselves: compare the changed record's
+  rules with the mentioned one's). Status `missing` means a cited id that resolves nowhere.
   Older callers may pass the tab-separated form (`id`, `status`, `path`, `reasons`); read it the
   same way.
 - The mode and its context (below).

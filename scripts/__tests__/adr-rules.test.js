@@ -125,7 +125,7 @@ test('accepted needs decided_by; legacy deciders counts', () => {
 
 test('a proposal may already name who took the decision', () => {
     const out = run([rec({ status: 'proposed', fm: { decided_by: ['Sam Roe'] } })]);
-    assert.deepEqual(out.map((v) => v.rule), ['proposed-shared']);
+    assert.deepEqual(out.map((v) => v.rule), ['proposed']);
 });
 
 const LEGACY_FM = { id: undefined, reversibility: undefined, blast_radius: undefined, sensitivity: undefined, scope: undefined };
@@ -143,7 +143,7 @@ test('grandfathered: a legacy proposal on the default branch is not an error unt
     const draft = rec({ status: 'proposed', fm: { ...LEGACY_FM, scope: undefined } });
     const b = base({ '0001-session-storage.md': draft.text });
     assert.deepEqual(errors(run([draft], { base: b })), []);
-    assert.ok(has(run([draft], { base: b }), 'proposed-shared', /merges only/, 'warning'));
+    assert.ok(has(run([draft], { base: b }), 'proposed', /merges only/, 'warning'));
     const accepting = rec({ fm: LEGACY_FM });
     assert.ok(has(run([accepting], { base: b }), 'schema', /reversibility is required/));
 });
@@ -226,17 +226,34 @@ test('supersession: superseded_by must be mirrored by supersedes, and cycles fai
 
 test('proposed in the shared home: a warning, and under --ci an error when the change adds or edits it', () => {
     const p = rec({ status: 'proposed' });
-    assert.ok(has(run([p], { base: null, ci: true }), 'proposed-shared', /merges only/, 'warning'));
-    assert.ok(has(run([p]), 'proposed-shared', /merges only/, 'warning'));
-    assert.ok(has(run([p], { ci: true }), 'proposed-shared', /merges only/));
+    assert.ok(has(run([p], { base: null, ci: true }), 'proposed', /merges only/, 'warning'));
+    assert.ok(has(run([p]), 'proposed', /merges only/, 'warning'));
+    assert.ok(has(run([p], { ci: true }), 'proposed', /merges only/));
     const edited = base({ '0001-session-storage.md': makeRecord({ status: 'proposed', sections: { Context: 'Old.' } }) });
-    assert.ok(has(run([p], { base: edited, ci: true }), 'proposed-shared', /merges only/));
+    assert.ok(has(run([p], { base: edited, ci: true }), 'proposed', /merges only/));
 });
 
-test('proposed-shared, ride-along and decided-by name the next step', () => {
+test('proposed in a local or single home: under --ci an error when the change adds or edits it, even in an ADR-only change', () => {
+    const name = '0001-session-storage.md';
+    const p = rec({ prefix: 'api', status: 'proposed', fm: { reversibility: 'two-way' } });
+    const adrOnly = base({}, { changedFiles: ['docs/adr/0001-session-storage.md'] });
+    for (const home of [LOCAL, { ...LOCAL, coinciding: true }]) {
+        assert.ok(has(run([p], { home, base: adrOnly }), 'proposed', /merges only/, 'warning'));
+        assert.ok(has(run([p], { home, base: adrOnly, ci: true }), 'proposed', /merges only/));
+        assert.ok(!run([p], { home, base: adrOnly, ci: true }).some((v) => v.rule === 'ride-along'));
+        const edited = base({ [name]: makeRecord({ prefix: 'api', status: 'proposed', fm: { reversibility: 'two-way' }, sections: { Context: 'Old.' } }) });
+        assert.ok(has(run([p], { home, base: edited, ci: true }), 'proposed', /merges only/));
+        // A proposal already on the default branch that the change leaves alone only warns.
+        const untouched = base({ [name]: p.text }, { changedFiles: ['README.md'] });
+        assert.deepEqual(errors(run([p], { home, base: untouched, ci: true })), []);
+        assert.ok(has(run([p], { home, base: untouched, ci: true }), 'proposed', /merges only/, 'warning'));
+    }
+});
+
+test('proposed, ride-along and decided-by name the next step', () => {
     const next = ' — record a named human\'s approval: `/lore:adr accept kb/ADR-0001 by <name>` (or tell Claude who approved it)';
-    const shared = run([rec({ status: 'proposed' })], { ci: true }).find((v) => v.rule === 'proposed-shared');
-    assert.equal(shared.message, `a shared-home record merges only as accepted or rejected${next}`);
+    const shared = run([rec({ status: 'proposed' })], { ci: true }).find((v) => v.rule === 'proposed');
+    assert.equal(shared.message, `a record merges only as accepted or rejected${next}`);
     const decided = run([rec({ fm: { decided_by: [] } })]).find((v) => v.rule === 'decided-by');
     assert.equal(decided.message, `accepted requires decided_by to name who took the decision${next}`);
     const proposed = rec({ prefix: 'api', status: 'proposed', fm: { reversibility: 'two-way' } });
@@ -365,7 +382,7 @@ test('I5: a CRLF working copy of a committed proposal is not an edit', () => {
     const crlf = loadRecord('/h/0001-session-storage.md', committed.replace(/\n/g, '\r\n'));
     const vs = run([crlf], { base: base({ '0001-session-storage.md': committed }) });
     assert.deepEqual(errors(vs), []);
-    assert.ok(has(vs, 'proposed-shared', /merges only/, 'warning'));
+    assert.ok(has(vs, 'proposed', /merges only/, 'warning'));
 });
 
 test('I5: a CRLF working copy of an untouched locked pair still counts as untouched', () => {

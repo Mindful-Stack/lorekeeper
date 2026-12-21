@@ -1,6 +1,6 @@
 {
   "name": "lore",
-  "version": "3.18.1",
+  "version": "4.0.3",
   "description": "Lorekeeper — AI-assisted knowledge base plugin for Claude Code",
   "private": true,
   "type": "commonjs",

@@ -333,10 +333,10 @@ node scripts/adr-lint.js backfill --dry-run <adr-dir>                         # 
 node scripts/adr-lint.js verdict --findings f.json --diff change.patch --repo api  # gate: exit 1 = blocking
 ```
 
-A plain `check` reports a proposal that is not yet accepted (in the shared home, or riding along
-with code in its scope) as a warning; `--ci` makes it an error, so CI is the merge gate and always
-passes `--ci`, which needs `--base`. A local proposal in its own ADR-only PR is not gated: its PR says to
-merge it only once accepted. CI has no `household.json`, so it names the home: `--home local` in a code repo,
+A plain `check` reports a proposal that is not yet accepted (one the change adds or edits, in any
+home, or one riding along with code in its scope) as a warning; `--ci` makes it an error, so CI is
+the merge gate and always passes `--ci`, which needs `--base`. A proposal never reaches the default
+branch: its PR merges once a named human has accepted or rejected it. CI has no `household.json`, so it names the home: `--home local` in a code repo,
 `--home shared` in a knowledge-base repo. Without `--home`, a code repo with no knowledge base on disk counts as
 a single coinciding home, which turns off the check that each record sits in the home its
 `blast_radius` belongs to. Pass `--single-home` only in a repo that has no knowledge base at all.

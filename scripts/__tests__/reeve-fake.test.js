@@ -21,7 +21,7 @@ test('every call is one log line, newlines flattened', () => {
 });
 test('--version names the fake planner and is not logged (the SessionStart hook probes it too)', () => {
   const r = run(['--version']);
-  assert.equal(r.stdout, 'reeve-planner 0.9.0-fake\n');
+  assert.equal(r.stdout, 'reeve-planner 0.10.0-fake\n');
   assert.equal(r.log, '');
 });
 test('a flag the real CLI lacks is a usage error: no envelope, text on stderr, exit 1', () => {
@@ -361,6 +361,75 @@ test('comment add --item comments on an initiative, an epic or a story (--story 
   assert.equal(call(['comment', 'ls', '--item', 'GRA-20', '--decision', '7', '--json']).status, 1);
   assert.equal(call(['comment', 'ls', '--json']).status, 1);
 });
+test('comment add --reply and --split-from are validated like the real CLI and persisted', () => {
+  const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
+  let n = 0;
+  const add = (args) => { const r = spawnSync(fake, ['comment', 'add', '--body', 'b', '--idempotency-key', `refining-epic:GRA-20:0a1b2c3d:${++n}`, ...args, '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } }); return { status: r.status, env: JSON.parse(r.stdout) }; };
+  const root = add(['--item', 'GRA-20']).env.value[0];
+  assert.deepEqual([root.thread_id, root.split_from], [root.id, null]);
+  const good = add(['--item', 'GRA-20', '--reply', String(root.id)]);
+  assert.equal(good.status, 0);
+  assert.deepEqual(good.env.value.map((c) => c.thread_id), [root.id, root.id]);
+  const other = add(['--item', 'GRA-12', '--reply', String(root.id)]);
+  assert.deepEqual([other.status, other.env.code], [1, 'validation']);
+  const reply = good.env.value[1];
+  assert.equal(add(['--item', 'GRA-20', '--reply', String(reply.id)]).status, 1, 'a reply is not a thread root');
+  const unknown = add(['--item', 'GRA-20', '--split-from', '9999']);
+  assert.deepEqual([unknown.status, unknown.env.code], [1, 'validation']);
+  const split = add(['--item', 'GRA-12', '--split-from', String(root.id)]);
+  assert.equal(split.status, 0);
+  const made = split.env.value.at(-1);
+  assert.deepEqual([made.split_from, made.thread_id], [root.id, made.id]);
+  assert.equal(spawnSync(fake, ['comment', 'add', '--item', 'GRA-20', '--body', 'b', '--reply', '1', '--split-from', '1', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:99', '--json'], { encoding: 'utf8' }).status, 1);
+});
+const askFixture = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-'));
+  const log = path.join(dir, 'log');
+  let n = 0;
+  const call = (args) => { const r = spawnSync(fake, [...args, '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } }); return { status: r.status, env: JSON.parse(r.stdout) }; };
+  const add = (args) => call(['comment', 'add', '--item', 'GRA-20', '--body', 'b', '--idempotency-key', `refining-epic:GRA-20:0a1b2c3d:${++n}`, ...args]);
+  const waiting = (args = []) => call(['waiting', ...args]).env.value.map((w) => w.ask);
+  return { dir, log, call, add, waiting };
+};
+test('ask withdraw is saved under the lock: the ask leaves waiting, a second withdraw is refused, no lock file is left', () => {
+  const { dir, call, add, waiting } = askFixture();
+  const ask = add(['--ask', 'dan@example.com']).env.value[0];
+  assert.deepEqual(waiting(), [ask.id]);
+  assert.deepEqual(call(['ask', 'withdraw', String(ask.id)]).env, { outcome: 'ok', value: {} });
+  assert.deepEqual(waiting(), []);
+  const again = call(['ask', 'withdraw', String(ask.id)]);
+  assert.deepEqual([again.status, again.env.code, again.env.message], [1, 'validation', 'this ask is already answered or withdrawn']);
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.lock')), []);
+});
+test('comment add --answers: the first answer by a person asked closes the ask; others are refused', () => {
+  const { dir, call, add, waiting } = askFixture();
+  const ask = add(['--ask', 'dan@example.com']).env.value[0];
+  const other = add([]).env.value.at(-1); // another thread on the same item
+  const elsewhere = add(['--reply', String(other.id), '--answers', String(ask.id)]);
+  assert.deepEqual([elsewhere.status, elsewhere.env.code], [1, 'validation']);
+  assert.deepEqual(waiting(), [ask.id], 'a refused answer leaves the ask open');
+  const key = 'refining-epic:GRA-20:0a1b2c3d:50';
+  const answer = (k) => call(['comment', 'add', '--item', 'GRA-20', '--body', 'yes', '--reply', String(ask.id), '--answers', String(ask.id), '--idempotency-key', k]);
+  const first = answer(key);
+  assert.equal(first.status, 0);
+  const closed = first.env.value.find((c) => c.id === ask.id).ask;
+  assert.deepEqual([closed.state, closed.answered_by], ['answered', 'dan@example.com']);
+  assert.deepEqual(waiting(), []);
+  const second = answer('refining-epic:GRA-20:0a1b2c3d:51');
+  assert.deepEqual([second.status, second.env.code, second.env.message], [1, 'validation', 'this ask is already answered or withdrawn']);
+  assert.deepEqual(answer(key).env, first.env, 'a replay of the same key returns the first answer');
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.lock')), []);
+});
+test('comment add --answers is refused for a person who was not asked, and for a withdrawn ask', () => {
+  const { call, add, waiting } = askFixture();
+  const theirs = add(['--ask', 'mia@example.com']).env.value[0];
+  const refused = add(['--reply', String(theirs.id), '--answers', String(theirs.id)]);
+  assert.deepEqual([refused.status, refused.env.code], [1, 'validation']);
+  assert.deepEqual(waiting(['--on', 'mia@example.com']), [theirs.id], 'still waiting on mia');
+  const mine = add(['--ask', 'dan@example.com']).env.value.at(-1);
+  call(['ask', 'withdraw', String(mine.id)]);
+  assert.equal(add(['--reply', String(mine.id), '--answers', String(mine.id)]).env.message, 'this ask is already answered or withdrawn');
+});
 test('decision ls --initiative lists every decision on the initiative, its epics and their stories, each with on_type', () => {
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
   const call = (args) => spawnSync(fake, args, { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } });
@@ -560,7 +629,7 @@ test('decision ls --queue: entries grouped blocking, open, satisfied, closed, ea
   const open = call(['decision', 'require', '--on', 'GRA-22', '--title', 'Stars or thumbs', '--decider', 'dan@example.com', '--due', '2020-01-01', '--idempotency-key', 'refining-epic:GRA-22:0a1b2c3d:1', '--json']).value.id;
   const q = call(['decision', 'ls', '--queue', '--json']);
   assert.equal(q.status, 0);
-  assert.deepEqual(Object.keys(q.value).sort(), ['entries', 'summary']);
+  assert.deepEqual(Object.keys(q.value).sort(), ['discoveries', 'entries', 'summary']);
   assert.deepEqual(q.value.entries.map((e) => [e.decision.id, e.group, e.blocks]), [
     [7, 'blocking', [{ key: 'GRA-31', title: 'Retry failed matches' }, { key: 'GRA-32', title: 'Show match history' }]],
     [open, 'open', []],
@@ -569,7 +638,7 @@ test('decision ls --queue: entries grouped blocking, open, satisfied, closed, ea
   // Scoped by --on or --initiative, closed decisions are included, last.
   assert.deepEqual(call(['decision', 'ls', '--queue', '--on', 'GRA-20', '--json']).value.entries.map((e) => [e.decision.id, e.group]), [[7, 'blocking'], [8, 'closed']]);
   assert.deepEqual(call(['decision', 'ls', '--queue', '--initiative', 'GRA-12', '--json']).value.entries.map((e) => e.group), ['blocking', 'closed']);
-  assert.deepEqual(call(['decision', 'ls', '--queue', '--on', 'GRA-999', '--json']).value, { entries: [], summary: { open: 0, blocking: 0, blocked_stories: 0, overdue: 0 } });
+  assert.deepEqual(call(['decision', 'ls', '--queue', '--on', 'GRA-999', '--json']).value, { entries: [], discoveries: [], summary: { open: 0, blocking: 0, blocked_stories: 0, overdue: 0 } });
   const mine = call(['decision', 'ls', '--queue', '--mine', '--json']);
   assert.deepEqual([mine.status, mine.stdout], [1, '']); // clap: --queue conflicts with --mine
 });
@@ -580,8 +649,49 @@ test('the queue: overdue first by due date, a blocked story counted once', () =>
   const q = call(['decision', 'ls', '--queue', '--on', 'GRA-31', '--json']).value;
   assert.deepEqual(q.entries.map((e) => e.decision.id), [b, a]); // both overdue: the earlier due date first
   const all = call(['decision', 'ls', '--queue', '--json']).value;
-  assert.deepEqual(all.entries.map((e) => e.decision.id), [b, a, 7]); // overdue before not overdue
+  assert.deepEqual(all.entries.map((e) => e.decision.id), [7, b, a]); // GRA-20's row leads its lane with #7 nested; then the standalone ones, overdue first
   assert.deepEqual(all.summary, { open: 3, blocking: 3, blocked_stories: 2, overdue: 2 }); // GRA-31 once
+});
+test('decision ls --queue: an unmarked item holding unfinished stories is a discovery row, its open decisions nested under it', () => {
+  const call = session();
+  // GRA-31 and GRA-32 are todo under GRA-20 (unmarked; its initiative GRA-12 unmarked too), which goal 2 of the active sprint links.
+  const q = call(['decision', 'ls', '--queue', '--on', 'GRA-20', '--json']).value;
+  assert.deepEqual(q.discoveries, [{ key: 'GRA-20', level: 'epic', title: 'Matching queue', also: 'GRA-12', lane: 'this_sprint',
+    needed_in_reason: { kind: 'goal', goal_id: 2, outcome: 'A mentee gets a mentor within a day' },
+    blocks: [{ key: 'GRA-31', title: 'Retry failed matches' }, { key: 'GRA-32', title: 'Show match history' }], under_way: [], at: 0 }]);
+  assert.deepEqual(q.entries.map((e) => [e.decision.id, e.lane, e.under]), [[7, 'this_sprint', 'GRA-20'], [8, 'closed', null]]); // closed never nests
+  // No goal reaches it, but its initiative is in Now: held, in beyond.
+  const ini = call(['initiative', 'create', '--title', 'Mentor events', '--horizon', 'Now', '--brief', 'Events.', '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:7', '--json']).value.key;
+  const epic = call(['epic', 'create', '--initiative', ini, '--title', 'Event sign-up', '--brief', 'Sign-up.', '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:8', '--json']).value.key;
+  const s = call(['story', 'create', '--epic', epic, '--title', 'Sign up for an event', '--kind', 'story', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:9', '--json']).value.key;
+  const now = call(['decision', 'ls', '--queue', '--on', epic, '--json']).value;
+  assert.deepEqual(now.discoveries.map((r) => [r.key, r.also, r.lane, r.needed_in_reason, r.blocks.map((b) => b.key)]), [[epic, ini, 'beyond', { kind: 'held' }, [s]]]);
+  // Marked, the epic is no row: its decision stands alone.
+  call(['epic', 'discovery', 'GRA-20', '--complete', '--version', '2', '--json']);
+  const marked = call(['decision', 'ls', '--queue', '--on', 'GRA-20', '--json']).value;
+  assert.deepEqual([marked.discoveries, marked.entries.map((e) => [e.decision.id, e.under])], [[], [[7, null], [8, null]]]);
+});
+test('decision ls --queue: rows and standalone decisions in lane order (this sprint, then Now, then Later), each entry with its needed_in_reason', () => {
+  const call = session();
+  // A Now initiative's epic holding a todo story: a beyond row (held). A decision on GRA-31 (a story serving goal 2) stands
+  // alone in this_sprint, so it comes before the beyond row, after GRA-20's this_sprint row and its nested #7.
+  const ini = call(['initiative', 'create', '--title', 'Mentor events', '--horizon', 'Now', '--brief', 'Events.', '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:7', '--json']).value.key;
+  const epic = call(['epic', 'create', '--initiative', ini, '--title', 'Event sign-up', '--brief', 'Sign-up.', '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:8', '--json']).value.key;
+  const s = call(['story', 'create', '--epic', epic, '--title', 'Sign up for an event', '--kind', 'story', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:9', '--json']).value.key;
+  const d = call(['decision', 'require', '--on', 'GRA-31', '--title', 'Retry count', '--decider', 'dan@example.com', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:1', '--json']).value.id;
+  const q = call(['decision', 'ls', '--queue', '--json']).value;
+  const goal2 = { kind: 'goal', goal_id: 2, outcome: 'A mentee gets a mentor within a day' };
+  assert.deepEqual(q.entries.map((e) => [e.decision.id, e.lane, e.under, e.needed_in_reason]), [[7, 'this_sprint', 'GRA-20', goal2], [d, 'this_sprint', null, goal2]]);
+  assert.deepEqual(q.discoveries.map((r) => [r.key, r.lane, r.at]), [['GRA-20', 'this_sprint', 0], [epic, 'beyond', 2]]);
+  // A decision on the Now epic's story stands alone in beyond under a Now initiative: held. It ties the row on the
+  // stories held (one each), so the row goes first; a decision under no initiative is Later, last, with no reason.
+  const now = call(['decision', 'require', '--on', s, '--title', 'Paid events', '--decider', 'dan@example.com', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:2', '--json']).value.id;
+  const later = call(['decision', 'require', '--on', 'GRA-43', '--title', 'Email provider', '--decider', 'dan@example.com', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:3', '--json']).value.id;
+  const q2 = call(['decision', 'ls', '--queue', '--json']).value;
+  assert.deepEqual(q2.entries.map((e) => [e.decision.id, e.lane, e.needed_in_reason]), [[7, 'this_sprint', goal2], [d, 'this_sprint', goal2], [now, 'beyond', { kind: 'held' }], [later, 'beyond', null]]);
+  assert.deepEqual(q2.discoveries.map((r) => [r.key, r.at]), [['GRA-20', 0], [epic, 2]]);
+  // Closed decisions (scoped) carry a null reason.
+  assert.deepEqual(call(['decision', 'ls', '--queue', '--on', 'GRA-20', '--json']).value.entries.map((e) => [e.decision.id, e.needed_in_reason]), [[7, goal2], [8, null]]);
 });
 test('a plan decision takes reversibility one_way|two_way, stored as given', () => {
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
@@ -618,16 +728,25 @@ test('sprint show answers the active sprint with per-goal counts; a closed one a
   const ls = run(['sprint', 'ls', '--json']).envelope.value;
   assert.deepEqual([ls.active.sprint.id, ls.draft.id, ls.closed.map((x) => x.id)], [2, 3, [1]]);
 });
-test("sprint show lists the promises in the sprint's range after promises_after; sprint ls leaves the active sprint's out", () => {
+test("sprint show lists the promises in the sprint's range after promises_after; sprint ls carries the active sprint's as sprint show does", () => {
   const active = run(['sprint', 'show', '--json']).envelope.value;
   assert.equal(active.promises_after, '2026-10-20'); // the closed sprint's planned end
   assert.deepEqual(active.promises, [{ key: 'GRA-41', title: 'Upgrade the queue client library', on: '2026-11-03', to: 'the mentoring board', holder: 'own', epic_key: null, state: 'open', done_on: null, days: null }]);
+  assert.deepEqual(active.earlier_unfinished, []);
   const closed = run(['sprint', 'show', '1', '--json']).envelope.value;
   assert.deepEqual([closed.promises, closed.promises_after], [[], null]); // the first sprint: every date up to its end
   const draft = run(['sprint', 'show', '3', '--json']).envelope.value;
   assert.deepEqual([draft.promises, draft.promises_after], [[], null]);
-  const ls = run(['sprint', 'ls', '--json']).envelope.value;
-  assert.deepEqual([ls.active.promises, ls.active.promises_after], [[], null]);
+  assert.deepEqual(run(['sprint', 'ls', '--json']).envelope.value.active, active); // GET /sprints fills the active sprint's promises (GRA-648)
+});
+test('REEVE_FAKE_EARLIER=1: the active sprint lists an overdue promise dated on or before promises_after as earlier_unfinished; a draft and a closed sprint list none', () => {
+  const env = { REEVE_FAKE_EARLIER: '1' };
+  const active = run(['sprint', 'show', '--json'], env).envelope.value;
+  assert.deepEqual(active.earlier_unfinished.map((p) => [p.key, p.on, p.state, p.holder, p.to]), [['GRA-42', '2026-10-15', 'overdue', 'own', null]]);
+  assert.equal(typeof active.earlier_unfinished[0].days, 'number');
+  assert.deepEqual(active.promises.map((p) => p.key), ['GRA-41']); // dated on or before promises_after: never in the sprint's own list
+  for (const id of ['1', '3']) assert.deepEqual(run(['sprint', 'show', id, '--json'], env).envelope.value.earlier_unfinished, [], `sprint ${id}`);
+  assert.deepEqual(run(['sprint', 'ls', '--json'], env).envelope.value.active, active);
 });
 test("a person's sprint and goal commands are refused interactive_only, exit 2; a malformed verdict or confidence is a usage error", () => {
   for (const args of [['sprint', 'open', '--ends', '2026-11-20'], ['sprint', 'close', '--verdict', '2=met', '--verdict', '3=partly_met:the checklist: half done'],

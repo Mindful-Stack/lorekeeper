@@ -7,6 +7,14 @@ file does not mention for a command it documents.
 
 ## Detection and the binary
 
+Skills reach the planner only through this CLI, never through MCP. Never add a planner's `/mcp`
+address as an MCP server in Claude Code, Codex or another tool on the person's computer: the
+planner refuses tools that run there (kb/ADR-0029), and no admin can enable them; its MCP endpoint
+is for hosted chat apps. When the planner is absent or not signed in and the user wants to use it,
+send them to `<planner url>/cli/README.md` (or the planner's **Install the CLI** page): install the
+CLI, then, for an agent, an automation token in `REEVE_TOKEN` with the planner's address in
+`REEVE_URL`. Never ask the user to paste a token into the conversation.
+
 Run `node <plugin-root>/scripts/reeve-detect.js` once per skill invocation. It prints
 `{"present", "signed_in", "url", "email", "bin", "run_id", "update_offered", "reason"}` and always
 exits 0. Use the planner only when `present` and `signed_in` are both true; otherwise behave exactly
@@ -62,6 +70,14 @@ the user to update the CLI and go on without brief templates. An older planner a
 with `--template` answers `ok` with an empty brief, whatever name it gave. So before a create with
 `--template`, run `reeve template ls --json`: `not_found` there means the planner has no brief
 templates; say so, and go on without them (see *Brief templates*).
+The decision queue's lanes and discovery rows (`lane` and `under` on each entry, and `value.discoveries[]`: see *The
+decision queue*) need `reeve-planner` 0.8.0 or later, against a server that sends them: the CLI re-serialises what it
+reads, so an older CLI drops them, and from an older planner every entry reads `lane` `open` and `under` null and
+`discoveries` is empty; read such a queue as its entries alone, in the order given. The active sprint's earlier
+unfinished promises (`earlier_unfinished` in `sprint show` and on `sprint ls`'s active sprint) and the active sprint's
+promises on `sprint ls` need `reeve-planner` 0.10.0 or later, against a server that sends them: an older CLI drops
+`earlier_unfinished`; against an older planner it is empty and `sprint ls`'s active sprint lists no promises (read them
+from `sprint show`).
 
 ## Updating the CLI
 
@@ -222,15 +238,15 @@ One exception: the comment that marks a duplicate, `Duplicate of <DUP>.` on item
 | `reeve decision ls --on <KEY> --json` | `value[]`: `id`, `on`, `on_type` (initiative, epic or story: the level of the item it is on), `title`, `decider`, `due`, `reversibility` (one_way or two_way; null = unclassified, treated as two-way), `record` (null = no record), `pr_url`, `check.kind`, `closed` (null, or `{at, by, reason, kind, via}`); closed decisions are listed too |
 | `reeve decision show <id> --json` | `value`: one decision, the same fields |
 | `reeve decision ls --initiative <KEY> --json` | `value[]`: `id`, `on`, `on_type`, `title`, `decider`, `reversibility`, `record` (null = no record), `check.kind`, `closed` (null = not closed); every decision on the initiative, on its epics and on their stories, closed ones too |
-| `reeve decision ls --queue [--on <KEY>] --json` | `value.entries[]`: `decision` (one decision, the fields of decision show), `group` (blocking, open, satisfied or closed), `blocks[]` `{key, title}`; `value.summary`: `open`, `blocking`, `blocked_stories`, `overdue` (see *The decision queue*) |
+| `reeve decision ls --queue [--on <KEY>] --json` | `value.entries[]`: `decision` (one decision, the fields of decision show), `group` (blocking, open, satisfied or closed), `lane`, `under` (null, or the key of the discovery row it sits under), `needed_in_reason`, `blocks[]` `{key, title}`; `value.discoveries[]`: `key`, `level`, `title`, `also`, `lane`, `needed_in_reason`, `at`, `under_way[].key`, `.title`, `blocks[]` `{key, title}`; `value.summary`: `open`, `blocking`, `blocked_stories`, `overdue` (see *The decision queue*) |
 | `reeve decision require --on <KEY> --title <title> --decider <email> --reversibility one-way\|two-way [--due YYYY-MM-DD] --idempotency-key <key> --json` | `value.id` |
 | `reeve decision link <id> --record <qualified id> --repo <repo> --path <path in repo> --pr <url> --household <dir> --json` | `value.check.kind` |
 | `reeve decision close <id> --decided <text> --json` / `reeve decision close <id> --withdrawn <text> --json` | `value.closed.reason`, `.kind` (decided or withdrawn), `.via` (interactive or automation: the token that closed it), `.at`, `.by`; see *Closing a decision* |
 | `reeve comment add --item <KEY> --body <text> --idempotency-key <key> --json` (or `--decision <id>`) | `value[]`, the thread |
-| `reeve comment ls --item <KEY> --json` (or `--decision <id>`) | `value[]`: `id`, `author`, `body`, `at`; oldest first, empty when there are none |
-| `reeve sprint show --json` | `value.sprint`: `{id, state, starts_on, ends_on, goals[]: {id, outcome, check, owner, notes, confidence, suggested_confidence, version, links[]}}`; `value.counts`: `{goals[]: {goal_id, completed, in_flight, in_review, todo, blocked_decisions}, completed, upkeep_completed}`; `value.promises[]`: `{key, title, on, to, holder, epic_key, state, done_on, days}`, the stories promised by a date in the sprint's range, and `value.promises_after` (the range starts the day after it; null = every date up to the sprint's end) (see *Promises*); the active sprint, else the draft (see *Sprints and goals*) |
-| `reeve sprint ls --json` | `value.active` (null = no active sprint; else the active sprint as sprint show answers it, but with no promises listed: read those from sprint show), `value.draft` (null = none), `value.closed[]`: `id`, `starts_on`, `ends_on`, `goals[].verdict`; closed sprints newest first |
-| `reeve sprint show <id> --json` | `value.sprint`, `value.counts`, `value.promises[]` and `value.promises_after` as above, and for a closed sprint `value.sprint.goals[].verdict` (met, partly_met or missed), `.verdict_note`, `value.at_close` (`{goals[], completed, upkeep_completed}`, its counts when it closed) and `value.changed_since_close` (true when a number now differs from at close) |
+| `reeve comment ls --item <KEY> --json` (or `--decision <id>`) | `value[]`: `id`, `author`, `body`, `at`; oldest first, empty when there are none; the text form prints one-level threads, each comment as time, author, an (agent) mark when an agent wrote it, #id and body, replies indented; that #id is what --reply and --split-from take (*Other flags*) |
+| `reeve sprint show --json` | `value.sprint`: `{id, state, starts_on, ends_on, goals[]: {id, outcome, check, owner, notes, confidence, suggested_confidence, version, links[]}}`; `value.counts`: `{goals[]: {goal_id, completed, in_flight, in_review, todo, blocked_decisions}, completed, upkeep_completed}`; `value.promises[]`: `{key, title, on, to, holder, epic_key, state, done_on, days}`, the stories promised by a date in the sprint's range, and `value.promises_after` (the range starts the day after it; null = every date up to the sprint's end), and `value.earlier_unfinished[]`, the active sprint's earlier promises still unfinished (open or overdue, dated on or before `value.promises_after`), each with the fields of `value.promises[]`, empty for a draft and a closed sprint (see *Promises*); the active sprint, else the draft (see *Sprints and goals*) |
+| `reeve sprint ls --json` | `value.active` (null = no active sprint; else the active sprint as sprint show answers it), with `value.active.promises[]`, `.promises_after` and `.earlier_unfinished[]` as sprint show has them (see *Promises*), `value.draft` (null = none), `value.closed[]`: `id`, `starts_on`, `ends_on`, `goals[].verdict`; closed sprints newest first |
+| `reeve sprint show <id> --json` | `value.sprint`, `value.counts`, `value.promises[]`, `value.promises_after` and `value.earlier_unfinished[]` as above, and for a closed sprint `value.sprint.goals[].verdict` (met, partly_met or missed), `.verdict_note`, `value.at_close` (`{goals[], completed, upkeep_completed}`, its counts when it closed) and `value.changed_since_close` (true when a number now differs from at close) |
 | `reeve story ls --goal <id\|any\|none> --json` | `value[]`: `{story, readiness}`, as for the other story lists; `story.goals[]` `{id, outcome, via}` (via story, epic or initiative) |
 | `reeve story ls --promised this-sprint\|next-sprint\|overdue\|any --json` | `value[]`: `{story, readiness}`, as for the other story lists; `story.promise` (null = no promise): `{own, epic, on, holder, state, due, days}` (see *Promises*) |
 | `reeve goal link <id> <KEY> [<KEY> …] --json` | `value.links[]` (every key linked to the goal), `value.version` |
@@ -356,6 +372,14 @@ the user asks for what it does, with the command written as shown.
 | `reeve story edit <KEY> --version <n> --no-owner --json` | clears the story's owner (`--no-owner` in place of `--owner`) |
 | `reeve initiative edit <KEY> --version <n> --no-owner --no-target-month --json` | clears the initiative's owner and target month (each in place of its setter; either alone is allowed) |
 | `reeve story block <KEY> --by <OTHER> --json` / `reeve story unblock <KEY> --by <OTHER> --json` | records that story `<OTHER>` blocks story `<KEY>`, or takes that back: the blocker is the one relation between items that holds a story back (kb/ADR-0027; an item link never does, see *Item links and web links*). Both are stories (any other item is `not_found`); `value` is empty, and the story's `blocked_by[]` (`reeve story show <KEY> --json`) lists its blockers. Blocking what is blocked, or unblocking what is not, changes nothing |
+| `reeve comment add --item <KEY> --body <text> --reply <id> --idempotency-key <key> --json` | answers in an existing thread: `<id>` is the `#id` of the thread's first comment, as `comment ls` prints it. Use it to answer a comment, not to start a new one; the reply must be on the same item as the thread (else a `validation` error) |
+| `reeve comment add --item <KEY> --body <text> --split-from <id> --idempotency-key <key> --json` | starts a new thread here that continues from comment `<id>`, which may be on any item. Use it when the conversation moves to another item; it cannot be combined with `--reply` |
+| `reeve comment add --item <KEY> --body <text> --no-agent --idempotency-key <key> --json` | does not send the local agent session. Without it the CLI sends the session of the coding agent in the current herdr pane, if there is one, and only the comment's author can read that session. Use `--no-agent` when the comment is the person's own words, not the agent's |
+| `reeve comment add --item <KEY> --body <text> --mention <email> --idempotency-key <key> --json` | names a person in the comment (an allowed user's email, else a `validation` error); repeat `--mention` for more. A mention only names; it does not wait on anyone |
+| `reeve comment add --item <KEY> --body <text> --ask <email> --idempotency-key <key> --json` | asks a person a question: the comment becomes an ask, and each person asked is waited on until one answers. Repeat `--ask` for more. Ask only when the user wants an answer from that person |
+| `reeve comment add --item <KEY> --body <text> --reply <thread id> --answers <ask id> --idempotency-key <key> --json` | answers the ask `<ask id>` (its comment id); `--answers` needs `--reply` on the ask's thread (`<thread id>`, the `#id` of the thread's first comment). Only a person asked answers, and the first answer closes the ask: a second, or one on an ask already answered or withdrawn, is a `validation` error. The person asked must be signed in interactively: their automation token is refused even with `--no-agent`, and a comment carrying an agent's session is refused, so a person typing in an agent's pane adds `--no-agent`. A skill never answers an ask on its own |
+| `reeve ask withdraw <id> --json` | withdraws the open ask `<id>` (its comment id, as `comment ls` prints it): the asker's own, or any as an admin. `value` is empty. An ask already answered or withdrawn is refused with the server's message, which a retry whose first response was lost also gets |
+| `reeve waiting --json`, or `reeve waiting --on <email> --json` | the open asks that wait on a person, the caller by default (`--on` names another): `value[]`: `ask` (the ask's comment id), `thread_id`, `on_item` (a key, else null), `on_decision` (an id, else null), `asked_by`, `at`, `excerpt` (the ask's first 200 characters), `waiting_on[]` (everyone the ask is still waiting on). The text form prints `#<ask> <item key or decision #id> <asked_by> <time> (thread #<thread>): <excerpt> -> <whom>` |
 | `reeve decision ls --mine --json` | the decisions the signed-in user is the decider of (a refused token answers as for `story ls --mine`; not with `--queue`, a usage error) |
 | `reeve decision edit <id> --version <n> [--title <title>] [--decider <email>] [--due YYYY-MM-DD] [--reversibility one-way\|two-way] --json` | changes an open decision's title, decider, due date or reversibility (at least one of them; `--no-due` and `--no-reversibility` clear, each in place of its setter); a closed decision is a `validation` error, a stale `--version` a `conflict`. The record is changed with `decision link`, never here |
 
@@ -534,13 +558,32 @@ so a decision linked to one is never settled.
 
 ## The decision queue
 
-`reeve decision ls --queue --json` answers the planner's queue: `value.entries[]`, each
-`{decision, group, blocks[]}`, and `value.summary`. Read them in the order given, never re-sort:
+`reeve decision ls --queue --json` answers the planner's readiness queue: `value.entries[]`, each
+`{decision, group, lane, under, needed_in_reason, blocks[]}`, `value.discoveries[]` and `value.summary`. Read them in the order given,
+never re-sort:
 
 - **`group`**: `blocking` (open, and the readiness of at least one todo story names it), `open`
-  (open, blocks nothing), `satisfied` (open, its record accepted), `closed`, in that order; blocking
-  and open decisions most urgent first (overdue first, then the ones blocking most stories).
-- **`blocks[]`**: the todo stories it holds back, each `{key, title}`; empty outside `blocking`.
+  (open, blocks nothing), `satisfied` (open, its record accepted), `closed`.
+- **`lane`**: where it sits: `this_sprint` or `next_sprint` (a goal of that sprint, or a promise due by its end, needs
+  it), `beyond`, `open` (nothing waits on it yet), `satisfied` or `closed`. A `beyond` entry or row with a
+  `needed_in_reason` is in *Now, no goal yet* (under an initiative in the first horizon bucket); without one it is
+  *Later*. A decision nested under a discovery row takes the row's lane, whatever its own. `review` is no longer sent;
+  a planner that sent it meant a record waiting for review: read it as `open`.
+- **`under`**: the key of the discovery row the decision sits under (the item it is on, when that item is a row), else
+  null. A nested decision directly follows its row's place; its row says why it is needed.
+- **`blocks[]`**: the todo stories it holds back, each `{key, title}`; empty outside the live groups.
+- **`discoveries[]`**: the discovery rows: an initiative or epic without its discovery mark that holds unfinished
+  stories (`key`, `level`, `title`). `also` names an epic's initiative when that is without its mark too, else null;
+  `lane` is `this_sprint`, `next_sprint` or `beyond` (in Now); `blocks[]` are its todo stories and `under_way[]` its
+  started ones, each `{key, title}`; `at` is the index in `entries` the row goes before (the length of `entries`: after
+  the last). With `--on <KEY>` the only row is that item's own; with `--initiative <KEY>`, the initiative's and its
+  epics'.
+- **`needed_in_reason`** (on a row and on a standalone entry): why it is needed, by `kind`: `goal` (`outcome`),
+  `promise` (`key`, `on`, `overdue`), or in Now the rule that placed it: `urgent` (`key`: the item whose urgent mark
+  makes it so), `target_month` (`month`, YYYY-MM: its initiative's target month), `decision_due` (`id`: a decision due
+  within a sprint length, overdue included: the entry itself, or one nested under the row), `held` (ranked by the
+  stories it holds). `discovery` (`key`) comes from an older planner. `unknown` is a reason this CLI does not know: say
+  it is needed and that the planner did not say why.
 - **`summary`**: `{open, blocking, blocked_stories, overdue}`, counted over the blocking and open
   decisions only: `open` is both groups together, `blocked_stories` counts each story once, and
   `overdue` counts those whose `due` is before the planner's date (UTC).
@@ -925,3 +968,6 @@ after `promises_after` to the sprint's `ends_on` ("Promises due 11–24 Nov"; "P
 recipient, then the words above for its `state` (no period on a sprint row) and "· via <epic_key>"
 when `holder` is `epic`. Say once under the list: a promise is to a date, so work done after it
 counts as late, even inside the sprint.
+
+The active sprint's `earlier_unfinished[]` go after its promises under "Earlier, unfinished", each worded as a sprint
+row (its state says open or overdue); leave the heading out when the list is empty.

@@ -46,7 +46,7 @@ test('same-home supersede: the proposal leaves the predecessor untouched and bin
     const w = household(t);
     const r = runCli(w.root, w.env, 'check', '--base', 'main', w.shared);
     assert.doesNotMatch(r.stdout, /0001-session-storage\.md/);
-    assert.match(r.stdout, /0002-session-transport\.md: proposed-shared: /);
+    assert.match(r.stdout, /0002-session-transport\.md: proposed: /);
 });
 
 test('same-home accept in the supersede PR: the predecessor gains exactly the flip', (t) => {
@@ -121,8 +121,8 @@ test('pr-branch accept of one record in a two-proposal shared PR passes a plain 
     }));
     const strict = runCli(root, env, 'check', '--home', 'shared', '--base', 'main', '--ci', shared);
     assert.equal(strict.code, 1, strict.stdout);
-    assert.match(strict.stdout, /0003-queue\.md: proposed-shared: /);
+    assert.match(strict.stdout, /0003-queue\.md: proposed: /);
     const draft = runCli(root, env, 'check', '--home', 'shared', '--base', 'main', shared);
     assert.equal(draft.code, 0, draft.stdout + draft.stderr);
-    assert.match(draft.stdout, /0003-queue\.md: proposed-shared: warning:/);
+    assert.match(draft.stdout, /0003-queue\.md: proposed: warning:/);
 });

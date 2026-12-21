@@ -221,9 +221,9 @@ proposed ──(ratified, naming a human)──► accepted ──► superseded
     └────────────────────────────────────────► rejected
 ```
 
-- **proposed** — draft. Amend freely. Code must not depend on it. A new shared-home proposal
-  exists only on PR branches, never on the KB's default branch (the KB holds settled knowledge
-  only); a proposal already on the default branch from before this rule is a grandfathered
+- **proposed** — draft. Amend freely. Code must not depend on it. A new proposal, in any
+  home, exists only on PR branches, never on a default branch (a default branch holds settled
+  decisions only); a proposal already on the default branch from before this rule is a grandfathered
   legacy proposal (see *The validator*), not a violation.
 - **accepted** — a named human ratified it. Agents never set `accepted` on their own initiative:
   the only path is a ratification with the ratifier named by the user, which refuses an
@@ -389,7 +389,7 @@ base tip with `--base`). Run by the skill after every write, available as a pre-
 in CI.
 
 `check [--home local|shared] [--repo <name>] [--single-home] [--base <ref>] [--strict] [--ci]
-<dir>`. A plain check reports the `proposed-shared` and ride-along findings, which are expected
+<dir>`. A plain check reports the `proposed` and ride-along findings, which are expected
 until the record is accepted, as warnings; `--ci` (the merge gate) makes them errors. CI always
 passes `--ci`, which needs `--base` (without it the check is a usage error, exit 2). The home is inferred from the path for any home the resolution above finds (a
 household's homes, or a single repo's local home and its KB); a standalone KB checkout needs
@@ -428,7 +428,7 @@ base ref fetched (CI: `fetch-depth: 0` or an explicit fetch). Checks:
 - a finding between records (duplicate numbers or ids, supersession asymmetry, cycles) whose
   records are all present on the base and unchanged by this change is a warning, not an error:
   the change did not cause it, and a locked record could not clear it;
-- a shared-home record with `status: proposed` is an error when the change adds or edits it; an
+- a record with `status: proposed`, in any home, is an error when the change adds or edits it; an
   untouched legacy proposal is a warning;
 - ride-along rule (above), given `--base` and the PR's changed files, matched against the
   record's scope on the base and in the change together (narrowing it does not evade the rule).

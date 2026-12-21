@@ -6,7 +6,7 @@ proposed ──(ratify, naming a human)──► accepted ──► superseded
 ```
 
 A proposal is a draft: amend it freely; code must not depend on it, and its PR merges only once
-it is accepted (CI blocks a shared-home or ride-along proposal, not a local one in its own PR).
+it is accepted or rejected (CI blocks any proposal the PR adds or edits, in every home).
 Accepting locks the record for good; rejected and superseded records are locked too, and terminal.
 There is no `deprecated`: a decision that no longer applies is superseded by a short record that
 says what is true now.

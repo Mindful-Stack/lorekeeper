@@ -803,6 +803,7 @@ test("a story under a promised epic inherits the epic's promise on read; its own
   assert.deepEqual(call(['story', 'context', a, '--json']).value.story.promise, inherited);
   assert.deepEqual(call(['story', 'ls', '--promised', 'next-sprint', '--json']).value.map((x) => x.story.key), [a, b]);
   // done in the run, after the epic was promised: still inherited, kept or dropped, and no longer listed by --promised
+  call(['story', 'mv', a, 'in-progress', '--json']); // completed is only allowed from active work (kb/ADR-0002 R4)
   call(['story', 'mv', a, 'done', '--resolution', 'completed', '--json']);
   call(['story', 'mv', b, 'done', '--resolution', 'dropped', '--json']);
   assert.deepEqual([promiseOf(a, '--epic', 'GRA-22').state, promiseOf(b, '--epic', 'GRA-22').state, promiseOf(a, '--epic', 'GRA-22').due], ['kept', 'dropped', null]);
@@ -870,6 +871,23 @@ test('story mv: entering active work assigns the signed-in user to an unowned st
   runIn(log, ['story', 'edit', 'GRA-44', '--owner', 'sam@example.com', '--version', '1', '--json']);
   assert.equal(runIn(log, ['story', 'mv', 'GRA-44', 'in-progress', '--json']).envelope.value.owner, 'sam@example.com');
   assert.equal(runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', 'dropped', '--json']).envelope.value.owner, null);
+});
+test('story mv done --resolution completed is refused from a state without active work, as the planner does (kb/ADR-0002 R4)', () => {
+  const log = freshLog();
+  const refused = { outcome: 'refused', reasons: [{ reason: 'completed_needs_active_origin' }] };
+  const r = runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', 'completed', '--json']);
+  assert.deepEqual([r.status, r.envelope], [2, refused], 'from todo');
+  assert.equal(runIn(log, ['story', 'show', 'GRA-45', '--json']).envelope.value.delivery, 'todo', 'nothing moved');
+  runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', 'dropped', '--json']);
+  const again = runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', 'completed', '--json']);
+  assert.deepEqual([again.status, again.envelope], [2, refused], 'a dropped story does not become completed');
+  for (const from of ['in-progress', 'in-review', 'testing']) {
+    const k = { 'in-progress': 'GRA-43', 'in-review': 'GRA-44', testing: 'GRA-46' }[from];
+    runIn(log, ['story', 'mv', k, from, '--json']);
+    const ok = runIn(log, ['story', 'mv', k, 'done', '--resolution', 'completed', '--json']);
+    assert.deepEqual([ok.status, ok.envelope.value.resolution], [0, 'completed'], `from ${from}`);
+  }
+  assert.equal(runIn(log, ['story', 'mv', 'GRA-31', 'done', '--resolution', 'dropped', '--json']).status, 0, 'dropped from todo stays allowed');
 });
 test('blocked_by: a blocker in review owned by someone else refuses a start, with its delivery and owner', () => {
   const log = freshLog();

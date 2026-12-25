@@ -313,7 +313,7 @@ check that a skill shows the reasons and stops that step. `decision link` never 
 
 `REEVE_FAKE_BLOCKED=<KEY>` makes `<KEY>` blocked by GRA-42, in review and owned by mia@example.com,
 in `story context` and `story mv` alike; `story mv` then refuses a start (exit 2, `overridable: true`)
-and every other story moves freely. `story mv` takes the CLI's kebab argument (`in-progress`) and
+and every other story moves freely, except that `done --resolution completed` is refused (exit 2, `overridable: false`, reason `completed_needs_active_origin`) unless the story is in progress, in review or testing (kb/ADR-0002 R4). Dropped is allowed from any state, and the same resolution on a done story answers it unchanged. A stale `--version` is a conflict (exit 1), checked before either refusal, as the planner does. `story mv` takes the CLI's kebab argument (`in-progress`) and
 stores snake_case `delivery` (`in_progress`) like the planner; a story with no owner gets the signed-in
 user as owner on entering an active state (in progress, in review, testing).
 

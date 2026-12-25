@@ -874,7 +874,7 @@ test('story mv: entering active work assigns the signed-in user to an unowned st
 });
 test('story mv done --resolution completed is refused from a state without active work, as the planner does (kb/ADR-0002 R4)', () => {
   const log = freshLog();
-  const refused = { outcome: 'refused', reasons: [{ reason: 'completed_needs_active_origin' }] };
+  const refused = { outcome: 'refused', overridable: false, reasons: [{ reason: 'completed_needs_active_origin' }] };
   const r = runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', 'completed', '--json']);
   assert.deepEqual([r.status, r.envelope], [2, refused], 'from todo');
   assert.equal(runIn(log, ['story', 'show', 'GRA-45', '--json']).envelope.value.delivery, 'todo', 'nothing moved');
@@ -886,8 +886,22 @@ test('story mv done --resolution completed is refused from a state without activ
     runIn(log, ['story', 'mv', k, from, '--json']);
     const ok = runIn(log, ['story', 'mv', k, 'done', '--resolution', 'completed', '--json']);
     assert.deepEqual([ok.status, ok.envelope.value.resolution], [0, 'completed'], `from ${from}`);
+    const again2 = runIn(log, ['story', 'mv', k, 'done', '--resolution', 'completed', '--json']);
+    assert.deepEqual([again2.status, again2.envelope.value.resolution, again2.envelope.value.version], [0, 'completed', ok.envelope.value.version], 'completed again is unchanged: no refusal, no version bump');
+    const redrop = runIn(log, ['story', 'mv', k, 'done', '--resolution', 'dropped', '--json']);
+    assert.deepEqual([redrop.status, redrop.envelope.value.resolution], [0, 'dropped'], 'a completed story may be re-resolved as dropped');
   }
   assert.equal(runIn(log, ['story', 'mv', 'GRA-31', 'done', '--resolution', 'dropped', '--json']).status, 0, 'dropped from todo stays allowed');
+});
+test('story mv checks --version before the move rules, as the planner does', () => {
+  const log = freshLog();
+  const stale = runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', 'completed', '--version', '99', '--json']);
+  assert.equal(stale.status, 1);
+  assert.deepEqual([stale.envelope.outcome, stale.envelope.code, stale.envelope.current], ['error', 'conflict', 1], 'a conflict, not the completed refusal');
+  const refused = runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', 'completed', '--version', '1', '--json']);
+  assert.deepEqual([refused.status, refused.envelope.reasons[0].reason], [2, 'completed_needs_active_origin'], 'the right version reaches the rule');
+  const blocked = runIn(log, ['story', 'mv', 'GRA-43', 'in-progress', '--version', '99', '--json'], { REEVE_FAKE_BLOCKED: 'GRA-43' });
+  assert.equal(blocked.envelope.code, 'conflict', 'before the blocked refusal too');
 });
 test('blocked_by: a blocker in review owned by someone else refuses a start, with its delivery and owner', () => {
   const log = freshLog();

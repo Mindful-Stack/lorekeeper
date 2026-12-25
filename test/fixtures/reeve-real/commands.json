@@ -390,6 +390,8 @@
     { "argv": ["story", "promise", "{{story.key}}", "--clear", "--json"], "reason": "interactive_only" },
     { "argv": ["epic", "promise", "{{epic.key}}", "--on", "next-sprint", "--json"], "reason": "interactive_only" },
     { "argv": ["epic", "promise", "{{epic.key}}", "--to", "the skill smoke", "--json"], "reason": "interactive_only" },
-    { "argv": ["epic", "promise", "{{epic.key}}", "--clear", "--json"], "reason": "interactive_only" }
+    { "argv": ["epic", "promise", "{{epic.key}}", "--clear", "--json"], "reason": "interactive_only" },
+    { "argv": ["story", "mv", "{{closable.key}}", "done", "--resolution", "completed", "--json"], "reason": "completed_needs_active_origin" },
+    { "argv": ["story", "mv", "{{untriaged.key}}", "done", "--resolution", "completed", "--json"], "reason": "completed_needs_active_origin" }
   ]
 }

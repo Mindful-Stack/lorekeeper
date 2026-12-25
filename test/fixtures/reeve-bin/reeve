@@ -425,7 +425,7 @@ const find = (table, key) => itemsOf()[key] || table[key]
 // --external-ref is set once: the same value again is a no-op, another value is refused.
 const refOf = (item) => {
   if (f['external-ref'] === undefined) return item.external_ref ?? null;
-  if (item.external_ref && item.external_ref !== f['external-ref']) emit({ outcome: 'refused', reasons: [{ reason: 'external_ref_already_set' }] }, 2);
+  if (item.external_ref && item.external_ref !== f['external-ref']) emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'external_ref_already_set' }] }, 2);
   return f['external-ref'];
 };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
@@ -775,7 +775,7 @@ if ((cmd === 'story create' || cmd === 'story edit') && f.owner === NOT_ALLOWED)
 if (cmd === 'initiative create' && !HORIZONS.includes(f.horizon)) error('validation', `horizon ${f.horizon} is not one of the configured buckets`);
 // kb/ADR-0014 R5: a person opens and closes a sprint, writes goals and records confidence; an agent's token is refused.
 // kb/ADR-0025 R2: so does setting, changing or clearing a promise.
-if (['sprint open', 'sprint close', 'goal add', 'goal edit', 'goal rm', 'goal confidence', 'story promise', 'epic promise'].includes(cmd)) emit({ outcome: 'refused', reasons: [{ reason: 'interactive_only' }] }, 2);
+if (['sprint open', 'sprint close', 'goal add', 'goal edit', 'goal rm', 'goal confidence', 'story promise', 'epic promise'].includes(cmd)) emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'interactive_only' }] }, 2);
 if (cmd === 'story ls' && f.goal !== undefined && !/^(\d+|any|none)$/.test(f.goal)) error('validation', `--goal takes a goal id, any or none, got ${f.goal}`);
 // GET /stories?q= (kb/ADR-0021 R2): the text trimmed, 1 to 200 characters; sort=relevance needs it.
 if (cmd === 'story ls' && f.text !== undefined) { f.text = f.text.trim(); if (!f.text || [...f.text].length > 200) error('validation', 'story text must be 1..=200 characters'); }
@@ -829,8 +829,8 @@ const viewOf = (sp) => ({ sprint: sprintDto(sp), counts: countsOf(sp), upkeep_li
 const goalFor = (id, op) => {
   const g = allGoals().find((x) => String(x.id) === id) || error('not_found', `no goal ${id}`);
   const st = sprints[g.sprint_id].state;
-  if (st === 'closed') emit({ outcome: 'refused', reasons: [{ reason: 'sprint_closed' }] }, 2);
-  if (op === 'suggest' && st !== 'active') emit({ outcome: 'refused', reasons: [{ reason: 'sprint_not_active' }] }, 2);
+  if (st === 'closed') emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'sprint_closed' }] }, 2);
+  if (op === 'suggest' && st !== 'active') emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'sprint_not_active' }] }, 2);
   return g;
 };
 const saveGoal = (g) => withState((st) => { (st.goals ||= {})[g.id] = g; return g; });
@@ -945,13 +945,18 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const s = find(stories, p0);
     const active = (d) => ['in_progress', 'in_review', 'testing'].includes(d);
     const to = pos[1].replace('-', '_'); // the CLI argument is kebab, the stored delivery snake_case like the planner's
+    // The planner checks the version first (handler/moves.rs: a conflict, exit 1), then the move rules.
+    if (f.version !== undefined && Number(f.version) !== s.version) error('conflict', `${s.key} is at version ${s.version}, not ${f.version}`, { current: s.version });
     // Only REEVE_FAKE_BLOCKED refuses: seeded stories are often not ready (untriaged), and scenarios start them.
     if (process.env.REEVE_FAKE_BLOCKED === s.key && active(to) && !active(s.delivery))
       emit({ outcome: 'refused', overridable: true, reasons: readinessOf(s).reasons }, 2);
     if (to === 'done' && !['completed', 'dropped'].includes(f.resolution)) error('validation', 'moving to done needs --resolution completed or dropped');
-    // kb/ADR-0002 R4: completed only from active work (items.rs CompletedNeedsActiveOrigin); not overridable, so no `overridable`. A done story already completed is unchanged.
-    if (to === 'done' && f.resolution === 'completed' && !active(s.delivery) && !(s.delivery === 'done' && s.resolution === 'completed'))
-      emit({ outcome: 'refused', reasons: [{ reason: 'completed_needs_active_origin' }] }, 2);
+    // The same resolution again on a done story is the planner's Moved::Unchanged: the story as it is, no version bump.
+    if (to === 'done' && s.delivery === 'done' && s.resolution === f.resolution) ok(s);
+    // kb/ADR-0002 R4: completed only from active work (items.rs CompletedNeedsActiveOrigin). A delivery rule no override
+    // gets past, so `overridable: false`, as the CLI's `finish` writes it on every refusal.
+    if (to === 'done' && f.resolution === 'completed' && !active(s.delivery))
+      emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'completed_needs_active_origin' }] }, 2);
     const owner = s.owner ?? (active(to) ? 'dan@example.com' : null); // the planner's rule; dan is auth status's email
     ok(save({ ...(f.version ? bump(s) : { ...s, version: s.version + 1 }), delivery: to, resolution: to === 'done' ? f.resolution : null, owner }));
   },

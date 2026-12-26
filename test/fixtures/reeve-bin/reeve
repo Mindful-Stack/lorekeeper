@@ -488,13 +488,19 @@ const logCreated = (st, item) => {
   if (kindOf(item) === 'story' && item.external_ref && item.delivery !== 'todo') return logActivity(st, item, 'imported', ref);
   logActivity(st, item, 'created', { title: item.title, ...(kindOf(item) === 'story' ? { kind: item.kind } : {}), ...ref });
 };
-// An edit's payload: an epic names the fields it changed and, when it moved, the initiative left and joined; a first external reference is carried.
+// An edit's payload: an epic or a story names the fields it changed and, when it moved, the initiative or epic left and joined; a first external reference is carried.
 const editPayload = (before, after) => {
   const p = {};
   if (kindOf(before) === 'epic') {
     const fields = ['title', 'brief', 'initiative'].filter((k) => before[k] !== after[k]);
     if (fields.length) p.fields = fields;
     if (before.initiative !== after.initiative) { p.from = { initiative: before.initiative ?? null }; p.to = { initiative: after.initiative ?? null }; }
+  }
+  if (kindOf(before) === 'story') {
+    // Every changed field in Reeve's order; only an epic change carries values, the epic left and joined (null for none).
+    const fields = ['title', 'description', 'kind', 'epic', 'criteria', 'owner', 'labels'].filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null));
+    if (fields.length) p.fields = fields;
+    if (fields.includes('epic')) { p.from = { epic: before.epic ?? null }; p.to = { epic: after.epic ?? null }; }
   }
   if (f['external-ref'] !== undefined && !before.external_ref) p.external_ref = after.external_ref;
   return p;

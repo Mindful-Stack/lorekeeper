@@ -948,6 +948,11 @@ test('activity entries carry the payloads Reeve logs for moves and blocks, and a
   assert.deepEqual(rows.map((e) => [e.action, e.payload]), [
     ['unblocked', { blocker: 'GRA-44' }], ['blocked_by', { blocker: 'GRA-44' }],
     ['moved', { from: 'in_progress', to: 'done', resolution: 'dropped' }], ['moved', { from: 'todo', to: 'in_progress', resolution: null }]]);
+  go(['story', 'edit', 'GRA-31', '--version', '1', '--title', 'Renamed', '--epic', 'GRA-21', '--json']);
+  assert.deepEqual(go(['story', 'activity', 'GRA-31', '--limit', '1', '--json']).value[0].payload,
+    { fields: ['title', 'epic'], from: { epic: 'GRA-20' }, to: { epic: 'GRA-21' } }, 'a retitle and an epic change');
+  go(['story', 'edit', 'GRA-31', '--version', '2', '--title', 'Again', '--json']);
+  assert.deepEqual(go(['story', 'activity', 'GRA-31', '--limit', '1', '--json']).value[0].payload, { fields: ['title'] }, 'no from/to without an epic change');
   const plan = path.join(__dirname, '..', '..', 'test', 'fixtures', 'reeve-bin', 'plan.json');
   const applied = () => go(['apply', plan, '--json']).value.items;
   const first = applied().find((x) => x.item === 'story' && x.created);

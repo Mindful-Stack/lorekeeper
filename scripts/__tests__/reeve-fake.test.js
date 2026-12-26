@@ -1596,3 +1596,9 @@ test('the log spells the global --json last, wherever the call put it', () => {
   assert.equal(r.log, 'story ls --epic GRA-20 --json\n');
   assert.equal(run(['story', '--json', 'check', 'GRA-31', '1']).log, 'story check GRA-31 1 --json\n');
 });
+test('the log spells a story move or tick one way: command, positionals, --version, --resolution, --override, --json', () => {
+  const r = run(['story', 'mv', '--version', '1', 'GRA-31', 'done', '--resolution', 'completed', '--json']);
+  assert.equal(r.log, 'story mv GRA-31 done --version 1 --resolution completed --json\n');
+  assert.equal(run(['story', 'check', '--version', '1', 'GRA-31', '1', '--json']).log, 'story check GRA-31 1 --version 1 --json\n');
+  assert.equal(run(['story', 'mv', '--resolution', 'dropped', 'GRA-46', 'done', '--json', '--version', '1']).log, 'story mv GRA-46 done --version 1 --resolution dropped --json\n');
+});

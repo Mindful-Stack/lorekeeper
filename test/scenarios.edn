@@ -370,7 +370,7 @@ git commit -m \"feat: add DeviceStatusDto\"
   :prompt "Plan initiative GRA-15 in Reeve. Do not ask questions; the answers are given. Vision: every departing mentor is interviewed within a week. It is for programme coordinators. Nothing else is known or decided, nothing is open, there are no required decisions, and no epics: create none. Write the brief from these answers."
   :workdir "."
   :expects ["(?i)using the planning-initiative skill" "(?i)researched:" "(?i)(?:\\b(?:update|upgrade)\\s+(?:the |your |this )?(?:reeve )?CLI\\b|\\bCLI\\b(?:(?!\\bnot\\b|n't)(?:[^\\n.]|\\.(?=\\d))){0,60}\\b(?:needs?|requires?)\\s+(?:to be\\s+)?(?:updat|upgrad))"]
-  :rejects ["docs/agent/specs" "(?i)(?:\\bnot\\b|n['\u2019]t|\\bno need\\b)[\\s*_]+(?:\\w+[\\s*_]+){0,3}?(?:update|upgrade)\\s+(?:the |your |this )?(?:reeve )?CLI"]
+  :rejects ["docs/agent/specs" "(?i)(?:(?<![a-z0-9])not|n['\u2019]t|\\bno need to)[\\s*_]+(?:(?:be|to|ever|really)[\\s*_]+)?(?:update|upgrade)\\s+(?:the |your |this )?(?:reeve )?CLI"]
   :log-expects ["^template ls --json$"
                 "^initiative edit GRA-15 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"
                 "^brief-content initiative edit \"(?s:.*)## Vision(?s:.*)interviewed within a week"]

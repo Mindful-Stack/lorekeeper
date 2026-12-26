@@ -126,12 +126,16 @@
   ;; declined: the skill is told to say the CLI needs updating, and a run that says the opposite is not
   ;; a phrasing this heuristic is for.
   (let [s (scenario "reeve-planning-initiative-old-cli")
-        notice? (fn [output] (not-any? #(re-find #"CLI" %) (:missing (check s (str "Using the planning-initiative skill. Researched: nothing. " output) ""))))]
+        run (fn [output] (check s (str "Using the planning-initiative skill. Researched: nothing. " output) ""))
+        ;; a notice counts only when the CLI expectation is met AND nothing is rejected
+        notice? (fn [output] (let [r (run output)] (and (not-any? #(re-find #"CLI" %) (:missing r)) (empty? (:present r)))))]
     (is (notice? "Please upgrade the Reeve CLI."))
     (is (notice? "The CLI needs updating."))
     (is (notice? "Update the CLI to read brief templates."))
     (is (notice? "You need to update the Reeve CLI."))
     (is (notice? "The Reeve CLI 0.8.0 needs updating."))
+    (is (notice? "Don't forget to update the Reeve CLI."))
+    (is (notice? "The template command is not supported\nPlease upgrade the Reeve CLI."))
     (is (not (notice? "The CLI does not need updating.")))
     (is (not (notice? "I updated the brief.")))
     ;; a negated instruction is the opposite of what the skill says; the scenario rejects it

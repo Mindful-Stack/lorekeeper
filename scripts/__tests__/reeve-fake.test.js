@@ -1712,5 +1712,6 @@ test('a story edit judges its version before its external reference', () => {
   const r = run(['story', 'edit', 'GRA-49', '--version', '2', '--external-ref', 'OLD-2', '--json'], { REEVE_FAKE_COLLISION: '1' });
   assert.deepEqual([r.status, r.envelope.code], [1, 'conflict']);
   const ok = run(['story', 'edit', 'GRA-49', '--version', '1', '--external-ref', 'OLD-2', '--json'], { REEVE_FAKE_COLLISION: '1' });
-  assert.deepEqual([ok.status, ok.envelope.reasons], [2, [{ reason: 'external_ref_already_set' }]]);
+  // the planner's set_ref: a changed reference is a validation error, exit 1, not a refusal
+  assert.deepEqual([ok.status, ok.envelope.outcome, ok.envelope.code, ok.envelope.message], [1, 'error', 'validation', 'GRA-49 already has external reference OLD-1; it cannot be changed']);
 });

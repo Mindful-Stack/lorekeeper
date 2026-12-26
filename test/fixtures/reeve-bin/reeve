@@ -443,15 +443,15 @@ const itemsOf = () => state.items || {};
 const find = (table, key) => itemsOf()[key] || table[key]
   || Object.values({ ...table, ...itemsOf() }).find((x) => x.external_ref === key && (x.key in table || kindOf(x) === kindOf(Object.values(table)[0])))
   || error('not_found', `no item ${key}`);
-// --external-ref is set once: the same value again is a no-op, another value is refused. `refWanted` judges without
-// emitting (for a write under the state lock); `refOf` emits the refusal.
-const REF_TAKEN = [{ reason: 'external_ref_already_set' }];
+// --external-ref is set once: the same value again is a no-op, another value is the planner's `validation` error
+// (handler/import.rs set_ref), exit 1. `refWanted` judges without emitting (for a write under the state lock);
+// `refOf` emits the error.
 const refWanted = (item) => {
   if (f['external-ref'] === undefined) return { value: item.external_ref ?? null };
-  if (item.external_ref && item.external_ref !== f['external-ref']) return { refused: REF_TAKEN };
+  if (item.external_ref && item.external_ref !== f['external-ref']) return { err: ['validation', `${item.key} already has external reference ${item.external_ref}; it cannot be changed`] };
   return { value: f['external-ref'] };
 };
-const refOf = (item) => { const r = refWanted(item); return r.refused ? emit({ outcome: 'refused', reasons: r.refused }, 2) : r.value; };
+const refOf = (item) => { const r = refWanted(item); return r.err ? error(...r.err) : r.value; };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
 const [p0] = pos;
 // The one screenshot (AttachmentDto), on GRA-31.
@@ -1021,7 +1021,7 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
       const into = f.epic !== undefined && f.epic !== s.epic && ((st.items || {})[f.epic] || epics[f.epic]);
       if (into && into.closed) return { refused: [{ reason: 'epic_closed', epic: into.key }] };
       const want = refWanted(s);
-      if (want.refused) return want;
+      if (want.err) return want;
       const ref = want.value;
       const next = { ...s, version: s.version + 1, title: f.title ?? s.title, kind: f.kind ?? s.kind, epic: f['no-epic'] ? null : f.epic ?? s.epic, owner: f['no-owner'] ? null : f.owner ?? s.owner, external_ref: ref, description: f.description ?? s.description,
         criteria: f.criterion ? f.criterion.map((text, i) => ({ text, done: !!(s.criteria[i] && s.criteria[i].text === text && s.criteria[i].done) })) : s.criteria,

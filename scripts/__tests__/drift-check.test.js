@@ -1062,8 +1062,9 @@ test('gather: a removed arrow returning a regex test is vanished', () => withTmp
     assert.ok('LegacyUrlPolicy' in gather(r).vanished);
 }));
 
-// Round 6: dollar quoting is not scanned (declined), so `$` never hides an SQL comment.
-test('codePart: a $ in SQL never hides a trailing comment', () => {
+// Round 6: dollar quoting is not scanned (declined). These two cases keep their comment;
+// a quote inside a dollar-quoted string (`$$O'Reilly$$`) can still hide one.
+test('codePart: a closing dollar delimiter or a $ in an identifier does not hide an SQL comment', () => {
     assert.equal(D.codePart('$msg$; -- LegacyMessagePolicy', '.sql').trim(), '$msg$;');
     assert.equal(D.codePart('SELECT 1 AS price$usd$; -- LegacyPricePolicy', '.sql').trim(), 'SELECT 1 AS price$usd$;');
 });

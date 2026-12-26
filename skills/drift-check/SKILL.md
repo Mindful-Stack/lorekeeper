@@ -1,17 +1,12 @@
 ---
 name: drift-check
 description: >
-  Check that what comments in code, living design docs, and the PR description
-  say is still true of the code on the current branch. Finds explanations that
-  were accurate once but were left behind when the code changed (a comment
-  describing the old retry logic, a design doc naming a renamed service, a PR
-  body promising something the diff no longer does), reports each with
-  evidence, then offers fixes. Use before opening or merging a PR, after a
-  refactor or rename, when a PR description was written early, or whenever
-  someone asks whether docs or comments are stale, out of date, misleading, or
-  "still accurate" — even if they don't say "drift". Not for manifest or
-  repo-settings drift (household.json vs GitHub). Manual only: nothing runs it
-  automatically.
+  Manual skill: run it only when the user asks. Checks that what comments in code,
+  living design docs, and the PR description say is still true of the code on the current
+  branch: explanations that were accurate once but were left behind when the code changed
+  (a comment describing the old retry logic, a design doc naming a renamed service, a PR
+  body promising something the diff no longer does). Reports each with evidence, then
+  offers fixes. Not for manifest or repo-settings drift (household.json vs GitHub).
 when_to_use: >
   "check docs/comments for drift", "are the comments still right", "is the PR description
   still accurate", "did I leave stale docs", "check comments/design docs
@@ -56,7 +51,7 @@ These describe a moment in time, so they are *expected* to differ from the code 
 - **A knowledge base checked out inside the repo** (the manifest's `knowledge_base` and
   `shared_knowledge_bases`), which has its own update flow (`lore:knowledge-update`).
   If you notice drift there, mention it in one line and don't fix it here.
-  A manual run with `--repo <the knowledge base>` does check its docs, minus its ADR home.
+  When the knowledge base is its own repo, a run with `--repo <that repo>` does check its docs, minus its ADR home.
 - **Dated plans/specs** (`docs/plans/2026-…-design.md`, anything named `YYYY-MM-DD-*`)
   and **changelogs**.
 
@@ -132,7 +127,7 @@ For the **PR description**, check each concrete claim against
 - "no behaviour change", "backwards compatible", "no migration"
 - test claims ("added tests for X")
 - numbers (limits, timeouts, counts)
-- Jira keys and linked issues
+- issue or story keys and linked issues
 - "follow-up in …" notes that the branch has since done itself
 
 A claim about something the diff no longer contains is stale, and so is a

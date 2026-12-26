@@ -25,7 +25,7 @@ const H = require('./adr/homes');
 const G = require('./adr/git');
 const { toPosix } = require('./adr/glob');
 
-const USAGE = 'usage: drift-check.js [--repo <path>] [--base <ref>] [--pr <n>] [--context <n>] [--json] [--no-pr]';
+const USAGE = 'usage: drift-check.js [--repo <path>] [--base <ref>] [--pr <n>] [--context <n>] [--json] [--no-pr] [--help]';
 
 const CODE_EXTS = new Set([
     '.cs', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.java',
@@ -40,10 +40,10 @@ const HASH_EXTS = new Set(['.py', '.sh', '.ps1', '.yml', '.yaml', '.tf']);
 const DASH_EXTS = new Set(['.sql']);
 const BLOCK_STARTS = ['/*', '*', '<!--', '@*', '"""', "'''"];
 
-const DECL_RE = /\b(?:class|interface|record|struct|enum|function|def|func|type|const|let|var|namespace|module)\s+([A-Za-z_][A-Za-z0-9_]{2,})/g;
+const DECL_RE = /\b(?:class|interface|record|struct|enum|function|def|func|type|const|let|var|namespace|module)\s+([\p{L}_][\p{L}\p{N}_]{2,})/gu;
 // C#/Java/TS method-ish signatures: `public async Task<Foo> DoThing(`
-const METHOD_RE = /\b(?:public|private|protected|internal|static|async|override|virtual)\b[\w<>[\],.?\s]*?\s([A-Z_a-z][A-Za-z0-9_]{2,})\s*(?:<[^<>()]*>)?\s*\(/g;
-const IDENT_RE = /\b[A-Za-z_][A-Za-z0-9_]{3,}\b/g;
+const METHOD_RE = /\b(?:public|private|protected|internal|static|async|override|virtual)\b[\w<>[\],.?\s]*?\s([\p{L}_][\p{L}\p{N}_]{2,})\s*(?:<[^<>()]*>)?\s*\(/gu;
+const IDENT_RE = /(?<![\p{L}\p{N}_])[\p{L}_][\p{L}\p{N}_]{3,}(?![\p{L}\p{N}_])/gu;
 
 // Too common to be meaningful when they disappear from a diff.
 const STOPWORDS = new Set([
@@ -118,7 +118,7 @@ function isComment(line, ext) {
 // removed SQL comment (`-- x` shows up as `--- x`) or an added `++ x` line is never mistaken
 // for a file header.
 function parseDiff(text) {
-    const files = {};
+    const files = Object.create(null);
     let cur = null;
     let oldPath = null;
     let oldLeft = 0;
@@ -171,8 +171,8 @@ function parseDiff(text) {
 // declaration; scraped from arbitrary removed lines it is usually prose (`Include`, `Safe`).
 function looksLikeSymbol(t, allowSingleWord = true) {
     if (STOPWORDS.has(t.toLowerCase())) return false;
-    if (/[a-z][A-Z]|_|[A-Z]{2}/.test(t)) return true;
-    return allowSingleWord && /^[A-Z]/.test(t);
+    if (/\p{Ll}\p{Lu}|_|\p{Lu}{2}/u.test(t)) return true;
+    return allowSingleWord && /^\p{Lu}/u.test(t);
 }
 
 function declaredNames(lines) {
@@ -214,31 +214,69 @@ function inside(root, abs) {
     return toPosix(rel);
 }
 
+// The main worktree of the repository `root` belongs to, or null when `root` is not a linked
+// worktree.
+function mainWorktree(root) {
+    const r = spawnSync('git', ['-C', root, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' });
+    if (r.status !== 0) return null;
+    const common = r.stdout.trim();
+    const main = path.basename(common) === '.git' ? path.dirname(common) : null;
+    return main && realLoose(main) !== realLoose(root) ? main : null;
+}
+
+function declaredAdrDir(file, pick) {
+    try {
+        const adr = pick(JSON.parse(fs.readFileSync(file, 'utf8')));
+        return !!(adr && adr.localDir);
+    } catch (e) {
+        return false;
+    }
+}
+
 // The directories of `root` that hold records of a moment in time, as repo-relative posix
 // prefixes, taken from the manifest the way adr-lint takes them:
 //   adr   - ADR homes (this repo's local home, the team KB's shared home, other KBs' homes);
 //   kb    - a knowledge base checked out inside this repo, which has its own update flow.
 // A knowledge base that IS the repo is not excluded: its docs are checked, minus its ADR home.
+// `adrSource` says whether the repo's own ADR home was declared ('manifest') or is the default.
+// A linked worktree outside the household reads the manifest through its main worktree.
 function resolveExclusions(root, env = process.env) {
-    const homes = H.resolveHomes(root, env);
-    const name = G.repoName(root);
+    let homes = H.resolveHomes(root, env);
+    let from = root;
+    if (homes.mode === 'single') {
+        const main = mainWorktree(root);
+        if (main && H.findHousehold(main)) {
+            homes = H.resolveHomes(main, env);
+            from = main;
+        }
+    }
+    // Paths the resolver built under the main worktree belong under this checkout instead.
+    const remap = (d) => {
+        if (!d || from === root) return d;
+        const rel = path.relative(realLoose(from), realLoose(d));
+        return rel === '' || rel.startsWith('..') || path.isAbsolute(rel) ? d : path.join(root, rel);
+    };
+    const name = H.repoFromRemote(homes, G.originUrl(root)) || G.repoName(root);
     const adr = [];
     const kb = [];
+    let adrSource = 'default';
     if (homes.mode === 'household') {
         const entry = homes.repos.find((r) => r && r.name === name);
         adr.push(path.join(root, (entry && entry.adrDir) || homes.config.localDir));
+        if ((entry && entry.adrDir) || declaredAdrDir(path.join(homes.root, 'household.json'), (m) => m.adr)) adrSource = 'manifest';
         const kbNames = [homes.teamKb, ...homes.otherKbs.map((k) => k.name)];
-        for (const k of kbNames) kb.push(path.join(homes.root, k));
-        adr.push(homes.sharedHome, ...homes.otherKbs.map((k) => k.dir));
+        for (const k of kbNames) kb.push(remap(path.join(homes.root, k)));
+        adr.push(remap(homes.sharedHome), ...homes.otherKbs.map((k) => remap(k.dir)));
         // This checkout may be a worktree of the KB itself: its shared home is its own.
         if (kbNames.includes(name)) adr.push(path.join(root, 'knowledge', homes.config.sharedDir));
     } else {
         adr.push(homes.localHomes[0].dir);
+        if (declaredAdrDir(path.join(homes.root, '.lorekeeper', 'config.json'), (c) => c.adr)) adrSource = 'manifest';
         if (homes.sharedHome) adr.push(homes.sharedHome);
         if (homes.sharedRoot) kb.push(homes.sharedRoot);
     }
     const prefixes = (dirs) => [...new Set(dirs.map((d) => inside(root, d)).filter((p) => p !== null))].sort();
-    return { adr: prefixes(adr), kb: prefixes(kb) };
+    return { adr: prefixes(adr), kb: prefixes(kb), adrSource };
 }
 
 function underAny(p, prefixes) {
@@ -309,9 +347,9 @@ function grepWords(repo, words, pathspecs) {
     for (const w of [...words].sort()) args.push('-e', w);
     const rows = [];
     for (const chunk of batches(pathspecs)) rows.push(...gitLines(repo, [...args, '--', ...chunk], [0, 1]));
-    const res = new Map([...words].map((w) => [w, new RegExp(`\\b${escapeRe(w)}\\b`)]));
+    const res = new Map([...words].map((w) => [w, new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRe(w)}(?![\\p{L}\\p{N}_])`, 'u')]));
     for (const row of rows) {
-        const m = /^([^:]*):(\d+):(.*)$/.exec(row);
+        const m = /^([^:]*):(\d+):(.*?)\r?$/.exec(row);
         if (!m) continue;
         for (const [w, re] of res) {
             if (re.test(m[3])) {
@@ -375,7 +413,7 @@ function gather(repoArg, opts = {}) {
     const living = tracked.filter((p) => isLivingDoc(p, exclusions));
     const codeFiles = tracked.filter((p) => CODE_EXTS.has(extOf(p)));
 
-    const comments = {};
+    const comments = Object.create(null);
     for (const [p, d] of Object.entries(diff)) {
         if (d.deleted) continue;
         const hits = commentsNearHunks(root, p, d.hunks, context);
@@ -391,7 +429,7 @@ function gather(repoArg, opts = {}) {
     // any prose mention of it is suspect.
     const uses = codeFiles.length ? grepWords(root, new Set(cands), codeFiles) : new Map();
     const docUses = living.length ? grepWords(root, new Set(cands), living) : new Map();
-    const vanished = {};
+    const vanished = Object.create(null);
     for (const w of cands) {
         const hits = uses.get(w) || [];
         if (hits.some(([p, , t]) => !isComment(t, extOf(p)))) continue; // still used in code
@@ -425,7 +463,7 @@ function gather(repoArg, opts = {}) {
         if (CODE_EXTS.has(extOf(p)) && stem.length > 3) symbols.add(stem);
     }
     const docHits = living.length ? grepWords(root, symbols, living) : new Map();
-    const docs = {};
+    const docs = Object.create(null);
     for (const [sym, rows] of docHits) {
         for (const [p, ln, text] of rows) (docs[p] = docs[p] || []).push([ln, sym, text]);
     }
@@ -488,9 +526,10 @@ function render(b, cap = 40) {
     if (nNew) files += `, ${nNew} untracked`;
     const o = [`# Drift candidates — ${b.repo}`, `base \`${b.base}\` (merge-base ${b.mergeBase}), ${files}`];
     const skipped = [...b.exclusions.adr, ...b.exclusions.kb];
+    const source = b.exclusions.adrSource === 'manifest' ? 'from the manifest' : 'default ADR home, nothing declared in a manifest';
     o.push(skipped.length
-        ? `Skipped as snapshots or a separate update flow (from the manifest): ${skipped.map((x) => `\`${x}/\``).join(', ')}`
-        : 'Skipped as snapshots: none declared in the manifest', '');
+        ? `Skipped as snapshots or a separate update flow (${source}): ${skipped.map((x) => `\`${x}/\``).join(', ')}`
+        : `Skipped as snapshots: none (${source})`, '');
     if (b.uncommitted.length || b.untracked.length) {
         o.push('**Not pushed** — check the PR body against pushed commits, and mark findings that depend on these:',
             `- uncommitted: ${b.uncommitted.join(', ') || '—'}`,
@@ -536,13 +575,20 @@ function parseArgs(argv) {
     const flags = {};
     const valued = ['repo', 'base', 'pr', 'context'];
     for (let i = 0; i < argv.length; i++) {
-        const a = argv[i];
-        const name = a.startsWith('--') ? a.slice(2) : null;
-        if (name === 'json' || name === 'no-pr') flags[name] = true;
-        else if (name && valued.includes(name)) {
-            if (i + 1 >= argv.length) throw new Error(`--${name} needs a value`);
-            flags[name] = argv[++i];
-        } else throw new Error(`unknown argument ${a}`);
+        const m = /^--([^=]+)(?:=(.*))?$/.exec(argv[i]);
+        if (!m) throw new Error(`unknown argument ${argv[i]}`);
+        const [, name, inline] = m;
+        if (name === 'help' || name === 'json' || name === 'no-pr') {
+            if (inline !== undefined) throw new Error(`--${name} takes no value`);
+            flags[name] = true;
+        } else if (valued.includes(name)) {
+            if (inline !== undefined) flags[name] = inline;
+            else if (i + 1 < argv.length) flags[name] = argv[++i];
+            else throw new Error(`--${name} needs a value`);
+            if ((name === 'pr' || name === 'context') && !/^\d+$/.test(flags[name])) {
+                throw new Error(`--${name} needs a whole number, got "${flags[name]}"`);
+            }
+        } else throw new Error(`unknown argument ${argv[i]}`);
     }
     return flags;
 }
@@ -554,6 +600,10 @@ function main(argv) {
     } catch (e) {
         process.stderr.write(`error: ${e.message}\n${USAGE}\n`);
         return 2;
+    }
+    if (flags.help) {
+        process.stdout.write(`${USAGE}\n`);
+        return 0;
     }
     try {
         const bundle = gather(path.resolve(flags.repo || '.'), {

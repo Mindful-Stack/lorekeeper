@@ -9,6 +9,8 @@ const { spawnSync } = require('child_process');
 const D = require('../drift-check');
 
 const PLUGIN_ROOT = path.resolve(__dirname, '../..');
+// The resolved prefixes without the provenance note.
+const ex = (r) => { const { adr, kb } = D.resolveExclusions(r); return { adr, kb }; };
 const NO_PR = () => ({ error: 'no PR (test)' });
 const MANIFEST_ADR = { adr: ['docs/adr', 'docs/architectural-decision-records'], kb: ['knowledge-base'] };
 
@@ -281,7 +283,7 @@ function household(tmp) {
 
 test('resolveExclusions: a service takes its ADR home from the manifest', () => withTmp((tmp) => {
     const hh = household(tmp);
-    assert.deepEqual(D.resolveExclusions(path.join(hh, 'svc')), { adr: ['docs/decisions-log'], kb: [] });
+    assert.deepEqual(ex(path.join(hh, 'svc')), { adr: ['docs/decisions-log'], kb: [] });
 }));
 
 test('resolveExclusions: a linked worktree resolves like its repository', () => withTmp((tmp) => {
@@ -292,16 +294,16 @@ test('resolveExclusions: a linked worktree resolves like its repository', () => 
     sh(svc, 'commit', '-qm', 'init');
     const wt = path.join(tmp, 'elsewhere');
     sh(svc, 'worktree', 'add', '-q', '-b', 'topic', wt);
-    // Outside the household the worktree sees no manifest, so only the default home applies.
-    assert.deepEqual(D.resolveExclusions(wt), { adr: ['docs/adr'], kb: [] });
+    // Outside the household the worktree still reads the manifest through its main worktree.
+    assert.deepEqual(ex(wt), { adr: ['docs/decisions-log'], kb: [] });
     const inside = path.join(svc, '.worktrees', 'topic');
     sh(svc, 'worktree', 'add', '-q', '-b', 'topic2', inside);
-    assert.deepEqual(D.resolveExclusions(inside), { adr: ['docs/decisions-log'], kb: [] });
+    assert.deepEqual(ex(inside), { adr: ['docs/decisions-log'], kb: [] });
 }));
 
 test('resolveExclusions: the team KB keeps its docs and skips its ADR home', () => withTmp((tmp) => {
     const hh = household(tmp);
-    assert.deepEqual(D.resolveExclusions(path.join(hh, 'kb')), { adr: ['docs/adr', 'knowledge/adrs'], kb: [] });
+    assert.deepEqual(ex(path.join(hh, 'kb')), { adr: ['docs/adr', 'knowledge/adrs'], kb: [] });
 }));
 
 test('resolveExclusions: the meta repo skips the knowledge base checked out inside it', () => withTmp((tmp) => {
@@ -311,7 +313,7 @@ test('resolveExclusions: the meta repo skips the knowledge base checked out insi
     manifest.knowledge_base = 'lore';
     write(hh, 'household.json', JSON.stringify(manifest));
     fs.mkdirSync(path.join(hh, 'lore', 'knowledge'), { recursive: true });
-    assert.deepEqual(D.resolveExclusions(hh), { adr: ['docs/adr', 'lore/knowledge/adrs'], kb: ['lore'] });
+    assert.deepEqual(ex(hh), { adr: ['docs/adr', 'lore/knowledge/adrs'], kb: ['lore'] });
 }));
 
 test('resolveExclusions: a single repo reads .lorekeeper/config.json', () => withTmp((tmp) => {
@@ -320,14 +322,14 @@ test('resolveExclusions: a single repo reads .lorekeeper/config.json', () => wit
     sh(r, 'init', '-q', '-b', 'main');
     write(r, '.lorekeeper/config.json', JSON.stringify({ knowledgeBasePath: 'handbook', adr: { localDir: 'decisions' } }));
     fs.mkdirSync(path.join(r, 'handbook', 'knowledge'), { recursive: true });
-    assert.deepEqual(D.resolveExclusions(r), { adr: ['decisions', 'handbook/knowledge/adrs'], kb: ['handbook'] });
+    assert.deepEqual(ex(r), { adr: ['decisions', 'handbook/knowledge/adrs'], kb: ['handbook'] });
 }));
 
 test('resolveExclusions: no manifest and no config falls back to the default ADR home', () => withTmp((tmp) => {
     const r = path.join(tmp, 'plain');
     fs.mkdirSync(r);
     sh(r, 'init', '-q', '-b', 'main');
-    assert.deepEqual(D.resolveExclusions(r), { adr: ['docs/adr'], kb: [] });
+    assert.deepEqual(ex(r), { adr: ['docs/adr'], kb: [] });
 }));
 
 test('gather: records in the manifest ADR home are not reported, other folders are', () => withTmp((tmp) => {
@@ -363,6 +365,210 @@ test('gather: a knowledge base inside the repo is skipped', () => withTmp((tmp) 
     assert.deepEqual(b.vanished.LegacyRetryPolicy.map(([p]) => p), ['docs/design.md']);
 }));
 
+// ------------------------------------------------ review round: end-to-end cases
+
+// A one-commit repo on `main` with the given files, then a `feature` branch.
+function repoWith(tmp, files, name = 'repo') {
+    const r = path.join(tmp, name);
+    fs.mkdirSync(r, { recursive: true });
+    sh(r, 'init', '-q', '-b', 'main');
+    for (const [f, text] of Object.entries(files)) write(r, f, text);
+    sh(r, 'add', '.');
+    sh(r, 'commit', '-qm', 'init');
+    sh(r, 'checkout', '-qb', 'feature');
+    return r;
+}
+
+test('gather: CRLF files are searched like LF files', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/Charge.cs': 'class Charge { void Run() { LegacyRetryPolicy.Go(3); } }\r\n',
+        'src/Keep.cs': 'class Keep { void Run() { StillUsedHelper.Go(1); } }\r\n',
+        'docs/design.md': 'Charges retry through LegacyRetryPolicy.\r\nKeep uses StillUsedHelper.\r\n',
+    });
+    // LegacyRetryPolicy is gone from code; StillUsedHelper is removed from one file but a CRLF code file still uses it.
+    write(r, 'src/Charge.cs', 'class Charge { void Run() { RetryPolicy.Go(5); } }\r\n');
+    write(r, 'src/Other.cs', 'class Other { void Run() { StillUsedHelper.Go(2); } }\r\n');
+    const b = gather(r);
+    assert.deepEqual(b.vanished.LegacyRetryPolicy.map(([p, n, t]) => [p, n, t]), [['docs/design.md', 1, 'Charges retry through LegacyRetryPolicy.']]);
+    assert.ok(!('StillUsedHelper' in b.vanished));
+}));
+
+test('gather: a CRLF code file still using a symbol keeps it from vanishing', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/A.cs': 'class A { void Run() { MovedThing.Go(); } }\r\n',
+        'docs/design.md': 'See MovedThing.\r\n',
+    });
+    write(r, 'src/A.cs', 'class A { void Run() { } }\r\n');
+    write(r, 'src/B.cs', 'class B { void Run() { MovedThing.Go(); } }\r\n');
+    sh(r, 'add', 'src/B.cs');
+    assert.ok(!('MovedThing' in gather(r).vanished));
+}));
+
+test('gather: section 3 lists a living doc that names a changed file', () => withTmp((tmp) => {
+    // No declarations in the file, so only its name can lead to the doc.
+    const r = repoWith(tmp, {
+        'src/ChargeService.cs': 'x = 1;\n',
+        'docs/design.md': 'The ChargeService retries.\nUnrelated line.\n',
+    });
+    write(r, 'src/ChargeService.cs', 'x = 2;\n');
+    const b = gather(r);
+    assert.deepEqual(b.docs['docs/design.md'], [[1, 'ChargeService', 'The ChargeService retries.']]);
+}));
+
+test('gather: the PR base branch is used when --base is not given', () => withTmp((tmp) => {
+    const r = repoWith(tmp, { 'a.txt': '1\n' });
+    sh(r, 'checkout', '-q', 'main');
+    sh(r, 'checkout', '-qb', 'develop');
+    write(r, 'src/OnDevelop.cs', 'x = 1;\n');
+    sh(r, 'add', '.');
+    sh(r, 'commit', '-qm', 'develop work');
+    sh(r, 'checkout', '-qb', 'topic');
+    write(r, 'src/OnTopic.cs', 'x = 1;\n');
+    sh(r, 'add', '.');
+    sh(r, 'commit', '-qm', 'topic work');
+    const b = D.gather(r, { prInfo: () => ({ baseRefName: 'develop', number: 1, title: 't', url: 'u', body: '' }) });
+    assert.equal(b.base, 'develop');
+    assert.deepEqual(b.changedFiles, ['src/OnTopic.cs']);
+}));
+
+test('gather: origin/<base> wins over a local <base> that moved on', () => withTmp((tmp) => {
+    const r = repoWith(tmp, { 'a.txt': '1\n' });
+    const old = sh(r, 'rev-parse', 'HEAD').trim();
+    sh(r, 'checkout', '-q', 'main');
+    write(r, 'src/Landed.cs', 'x = 1;\n');
+    sh(r, 'add', '.');
+    sh(r, 'commit', '-qm', 'landed');
+    sh(r, 'checkout', '-qb', 'topic');
+    write(r, 'src/Mine.cs', 'x = 1;\n');
+    sh(r, 'add', '.');
+    sh(r, 'commit', '-qm', 'mine');
+    sh(r, 'update-ref', 'refs/remotes/origin/main', old);
+    const b = gather(r);
+    assert.equal(b.base, 'origin/main');
+    assert.deepEqual(b.changedFiles, ['src/Landed.cs', 'src/Mine.cs']);
+}));
+
+test('gather: a renamed file is looked up by its old path', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/Charge.cs': 'class Charge {\n    int a = 1;\n    int b = 2;\n    int c = 3;\n}\n',
+        'docs/design.md': 'Retries live in src/Charge.cs.\n',
+    });
+    sh(r, 'mv', 'src/Charge.cs', 'src/Pay.cs');
+    const b = gather(r);
+    assert.deepEqual(b.renamedOrDeleted.map((x) => x[0][0]), ['R']);
+    assert.deepEqual(b.vanished['path:src/Charge.cs'].map(([p]) => p), ['docs/design.md']);
+}));
+
+test('gather: lines of an untracked file count as added', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/A.cs': 'class A { void Run() { } }\n',
+        'docs/design.md': 'See FreshThing.\n',
+    });
+    assert.deepEqual(gather(r).docs, Object.create(null));
+    write(r, 'src/B.cs', 'class FreshThing { }\n');
+    const b = gather(r);
+    assert.deepEqual(b.docs['docs/design.md'].map(([n, sym]) => [n, sym]), [[1, 'FreshThing']]);
+    assert.deepEqual(b.untracked, ['src/B.cs']);
+}));
+
+test('render: the "Not pushed" block appears only with uncommitted or untracked work', () => withTmp((tmp) => {
+    const r = repoWith(tmp, { 'src/A.cs': 'x = 1;\n' });
+    write(r, 'src/A.cs', 'x = 2;\n');
+    write(r, 'src/New.cs', 'x = 1;\n');
+    const dirty = D.render(gather(r));
+    assert.ok(dirty.includes('**Not pushed**'));
+    assert.ok(dirty.includes('- uncommitted: src/A.cs'));
+    assert.ok(dirty.includes('- untracked (new): src/New.cs'));
+    sh(r, 'add', '.');
+    sh(r, 'commit', '-qm', 'work');
+    assert.ok(!D.render(gather(r)).includes('Not pushed'));
+}));
+
+test('gather: --context widens or narrows the comment window', () => withTmp((tmp) => {
+    const body = (v) => `${v}\n${'x = 0;\n'.repeat(8)}// far comment\n`;
+    const r = repoWith(tmp, { 'src/A.cs': body('x = 1;') });
+    write(r, 'src/A.cs', body('x = 2;'));
+    assert.equal(gather(r, { context: 2 }).comments['src/A.cs'], undefined);
+    assert.deepEqual(gather(r, { context: 10 }).comments['src/A.cs'].map(([n]) => n), [10]);
+}));
+
+test('gather: --pr is handed to the PR lookup', () => withTmp((tmp) => {
+    const r = repoWith(tmp, { 'src/A.cs': 'x = 1;\n' });
+    let asked;
+    D.gather(r, { base: 'main', pr: 7, prInfo: (root, pr) => { asked = pr; return { error: 'stub' }; } });
+    assert.equal(asked, 7);
+}));
+
+test('gather: files named like Object.prototype members work', () => withTmp((tmp) => {
+    const r = repoWith(tmp, { 'docs/design.md': 'Mentions `constructor` and `__proto__`.\n' });
+    sh(r, 'checkout', '-q', 'main');
+    write(r, 'constructor', '// old note\nx = 1;\n');
+    write(r, '__proto__', 'x = 1;\n');
+    sh(r, 'add', '.');
+    sh(r, 'commit', '-qm', 'odd names');
+    sh(r, 'checkout', '-qb', 'topic');
+    write(r, 'constructor', '// old note\nx = 2;\n');
+    write(r, '__proto__', 'x = 2;\n');
+    const b = gather(r);
+    assert.deepEqual(b.changedFiles, ['__proto__', 'constructor']);
+    assert.equal(JSON.parse(JSON.stringify(b)).changedFiles.length, 2);
+}));
+
+test('gather: identifiers with non-ASCII letters are whole names', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/A.ts': 'export function hämtaAnsökanData() { return 1; }\n',
+        'docs/design.md': 'Calls hämtaAnsökanData first. Not hämtaAnsökanDataX.\n',
+    });
+    write(r, 'src/A.ts', 'export function other() { return 1; }\n');
+    const b = gather(r);
+    assert.deepEqual(b.vanished['hämtaAnsökanData'].map(([p, n]) => `${p}:${n}`), ['docs/design.md:1']);
+    assert.ok(D.vanishedCandidates(['hämtaAnsökanData()'], []).has('hämtaAnsökanData'));
+}));
+
+test('gather: a path with spaces and non-ASCII letters is read as written', () => withTmp((tmp) => {
+    const r = repoWith(tmp, { 'src/Mina ärenden.cs': 'x = 1;\n' });
+    write(r, 'src/Mina ärenden.cs', 'x = 2;\n');
+    assert.deepEqual(gather(r).changedFiles, ['src/Mina ärenden.cs']);
+}));
+
+test('resolveExclusions: a KB worktree inside the household skips its own ADR home', () => withTmp((tmp) => {
+    const hh = household(tmp);
+    const kb = path.join(hh, 'kb');
+    write(kb, 'README.md', 'x\n');
+    sh(kb, 'add', '.');
+    sh(kb, 'commit', '-qm', 'init');
+    const wt = path.join(kb, '.worktrees', 'x');
+    sh(kb, 'worktree', 'add', '-q', '-b', 'x', wt);
+    assert.deepEqual(ex(wt), { adr: ['docs/adr', 'knowledge/adrs'], kb: [] });
+}));
+
+test('resolveExclusions: shared_knowledge_bases are skipped too', () => withTmp((tmp) => {
+    const hh = household(tmp);
+    const manifest = JSON.parse(fs.readFileSync(path.join(hh, 'household.json'), 'utf8'));
+    manifest.shared_knowledge_bases = ['common'];
+    write(hh, 'household.json', JSON.stringify(manifest));
+    fs.mkdirSync(path.join(hh, 'common', 'knowledge'), { recursive: true });
+    assert.deepEqual(ex(hh), { adr: ['common/knowledge/adrs', 'docs/adr', 'kb/knowledge/adrs'], kb: ['common', 'kb'] });
+}));
+
+test('resolveExclusions: the repo is found by its remote when the directory name differs', () => withTmp((tmp) => {
+    const hh = household(tmp);
+    const manifest = JSON.parse(fs.readFileSync(path.join(hh, 'household.json'), 'utf8'));
+    manifest.repos[0].url = 'git@github.com:acme/renamed.git';
+    write(hh, 'household.json', JSON.stringify(manifest));
+    fs.renameSync(path.join(hh, 'svc'), path.join(hh, 'svc-clone'));
+    sh(path.join(hh, 'svc-clone'), 'remote', 'add', 'origin', 'https://github.com/acme/renamed.git');
+    assert.deepEqual(ex(path.join(hh, 'svc-clone')), { adr: ['docs/decisions-log'], kb: [] });
+}));
+
+test('render: the header says when the ADR home is only the default', () => withTmp((tmp) => {
+    const r = repoWith(tmp, { 'src/A.cs': 'x = 1;\n' });
+    write(r, 'src/A.cs', 'x = 2;\n');
+    assert.ok(D.render(gather(r)).includes('default ADR home'));
+    const hh = household(tmp);
+    assert.equal(D.resolveExclusions(path.join(hh, 'svc')).adrSource, 'manifest');
+}));
+
 // ------------------------------------------------------------------ the CLI
 
 test('CLI: prints the bundle and exits 0; a bad flag exits 2', () => withTmp((tmp) => {
@@ -375,6 +581,16 @@ test('CLI: prints the bundle and exits 0; a bad flag exits 2', () => withTmp((tm
     assert.ok(text.stdout.startsWith('# Drift candidates'));
     const bad = spawnSync('node', [script, '--nope'], { encoding: 'utf8' });
     assert.equal(bad.status, 2);
+    for (const args of [['--context', 'x'], ['--pr', '12abc'], ['--pr=-1'], ['--context=']]) {
+        const r2 = spawnSync('node', [script, '--repo', r, ...args], { encoding: 'utf8' });
+        assert.equal(r2.status, 2, args.join(' '));
+        assert.ok(r2.stderr.includes('usage:'), args.join(' '));
+    }
+    const eq = spawnSync('node', [script, `--repo=${r}`, '--base=main', '--no-pr', '--context=3'], { encoding: 'utf8' });
+    assert.equal(eq.status, 0, eq.stderr);
+    const help = spawnSync('node', [script, '--help'], { encoding: 'utf8' });
+    assert.equal(help.status, 0);
+    assert.ok(help.stdout.startsWith('usage:'));
     const notGit = spawnSync('node', [script, '--repo', tmp], { encoding: 'utf8' });
     assert.equal(notGit.status, 2);
 }));

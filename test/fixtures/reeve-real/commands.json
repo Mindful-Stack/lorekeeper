@@ -151,6 +151,20 @@
       "types": { "value.version": "number" }
     },
     {
+      "row": "`reeve story check <KEY> <N> … [--version <n>] --json`",
+      "argv": ["story", "check", "{{story.key}}", "1", "--json"],
+      "reads": ["value.key", "value.criteria[].text", "value.criteria[].done", "value.version"],
+      "types": { "value.key": "string", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number" },
+      "checks": [{ "at": "value.criteria[]", "all": { "done": true } }]
+    },
+    {
+      "row": "`reeve story uncheck <KEY> <N> … [--version <n>] --json`",
+      "argv": ["story", "uncheck", "{{story.key}}", "1", "--json"],
+      "reads": ["value.key", "value.criteria[].text", "value.criteria[].done", "value.version"],
+      "types": { "value.key": "string", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number" },
+      "checks": [{ "at": "value.criteria[]", "all": { "done": false } }]
+    },
+    {
       "row": "`reeve story mv <KEY> <delivery> [--version <n>] [--resolution completed|dropped] --json`",
       "argv": ["story", "mv", "{{closable.key}}", "done", "--resolution", "dropped", "--json"],
       "reads": ["value.delivery", "value.resolution", "value.owner"],

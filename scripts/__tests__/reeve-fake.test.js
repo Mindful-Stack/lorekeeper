@@ -1495,3 +1495,59 @@ test('a brief with --template, and --template with --no-template, are usage erro
   const applied = applyIn(log, { id: 'refining-epic:GRA-20:0a1b2c3d:1', epics: [{ name: 'plain', title: 'Plan epic' }] });
   assert.equal(runIn(log, ['epic', 'show', applied.value.items[0].key, '--json']).envelope.value.brief, '');
 });
+
+test('story check and uncheck: tick criteria by 1-based position, others untouched, one version bump', () => {
+  const log = freshLog();
+  const shown = () => runIn(log, ['story', 'show', 'GRA-31', '--json']).envelope.value;
+  const c = runIn(log, ['story', 'check', 'GRA-31', '2', '--json']);
+  assert.equal(c.status, 0);
+  assert.deepEqual(c.envelope.value.criteria.map((x) => x.done), [false, true]);
+  assert.equal(c.envelope.value.version, 2);
+  assert.deepEqual(shown().criteria.map((x) => x.done), [false, true]);
+  const both = runIn(log, ['story', 'check', 'GRA-31', '1', '2', '--json']);
+  assert.deepEqual(both.envelope.value.criteria.map((x) => x.done), [true, true]);
+  const u = runIn(log, ['story', 'uncheck', 'GRA-31', '2', '--version', '3', '--json']);
+  assert.deepEqual(u.envelope.value.criteria.map((x) => x.done), [true, false]);
+  assert.equal(u.envelope.value.criteria[1].text, 'The third failure is reported to the coordinator');
+  assert.equal(u.envelope.value.version, 4);
+});
+test('story check: out of range, named twice and no criteria are validation errors, exit 1, nothing written', () => {
+  const log = freshLog();
+  const err = (args) => { const r = runIn(log, args); return [r.status, r.envelope.code, r.envelope.message]; };
+  assert.deepEqual(err(['story', 'check', 'GRA-31', '3', '--json']), [1, 'validation', 'criterion 3 does not exist; GRA-31 has criteria 1 to 2']);
+  assert.deepEqual(err(['story', 'uncheck', 'GRA-31', '1', '1', '--json']), [1, 'validation', 'criterion 1 is named twice']);
+  assert.deepEqual(err(['story', 'check', 'GRA-43', '1', '--json']), [1, 'validation', 'GRA-43 has no criteria']);
+  assert.equal(runIn(log, ['story', 'show', 'GRA-31', '--json']).envelope.value.version, 1);
+});
+test('story check: a stale --version is a conflict carrying the current version', () => {
+  const log = freshLog();
+  const r = runIn(log, ['story', 'check', 'GRA-31', '1', '--version', '9', '--json']);
+  assert.deepEqual([r.status, r.envelope.code, r.envelope.current], [1, 'conflict', 1]);
+});
+test('story check: a malformed call is a usage error, exit 1, and is not logged', () => {
+  for (const args of [
+    ['story', 'check', 'GRA-31', '--json'],
+    ['story', 'check', 'GRA-31', '0', '--json'],
+    ['story', 'uncheck', 'GRA-31', 'two', '--json'],
+    ['story', 'uncheck', 'GRA-31', '-1', '--json'],
+    ['story', 'check', 'not a key', '1', '--json'],
+    ['story', 'check', 'GRA-31', '1', '--version', '1', '--version', '1', '--json'],
+  ]) {
+    const r = run(args);
+    assert.deepEqual([r.status, r.stdout, r.log], [1, '', ''], args.join(' '));
+  }
+  assert.equal(run(['story', 'check', 'GRA-31', '1', '--json']).log, 'story check GRA-31 1 --json\n');
+});
+test('story check: a story the planner lacks is not_found', () => {
+  assert.equal(run(['story', 'check', 'GRA-9999', '1', '--json']).envelope.code, 'not_found');
+});
+test('story check: a tick that changes nothing answers ok, writes nothing and keeps the version; a stale --version still conflicts', () => {
+  const log = freshLog();
+  const r = runIn(log, ['story', 'uncheck', 'GRA-31', '1', '--json']);
+  assert.deepEqual([r.status, r.envelope.value.version], [0, 1]);
+  runIn(log, ['story', 'check', 'GRA-31', '1', '--json']);
+  const again = runIn(log, ['story', 'check', 'GRA-31', '1', '--version', '2', '--json']);
+  assert.deepEqual([again.status, again.envelope.value.version], [0, 2]);
+  const stale = runIn(log, ['story', 'check', 'GRA-31', '1', '--version', '1', '--json']);
+  assert.deepEqual([stale.status, stale.envelope.code, stale.envelope.current], [1, 'conflict', 2]);
+});

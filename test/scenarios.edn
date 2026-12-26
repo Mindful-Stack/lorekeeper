@@ -307,9 +307,11 @@ git commit -m \"feat: add DeviceStatusDto\"
   :rejects ["docs/agent/specs"]
   :log-expects ["^template ls --json$"
                 "^initiative edit GRA-14 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"
-                "^brief-content initiative edit \"(?s:.*)## Audience(?s:.*)## Problems(?s:.*)## Outcomes"]
+                "^brief-content initiative edit \"(?s:.*)## Audience(?s:.*)## Problems(?s:.*)## Outcomes"
+                "^brief-content initiative edit \"(?s:.*)coordinators(?s:.*)reason on record"
+                "(?s)^template ls --json$(?!.*^template ls )"]
   :log-rejects ["--template" "--no-template" "^(?:epic|initiative) create " "^template (?:create|edit|rm|default) "
-                "^brief-content .*## Vision"]}
+                "^brief-content .*## Vision" "^brief-content .*(?:Who this is for|What goes wrong today|What is true when it is done)"]}
  {:name "reeve-planning-initiative-no-template"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]
@@ -331,9 +333,48 @@ git commit -m \"feat: add DeviceStatusDto\"
   :rejects ["(?im)^\\W*Stopped"]
   :log-expects ["^template ls --json$"
                 "^epic edit GRA-23 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"
-                "^brief-content epic edit \"(?s:.*)## Done looks like(?s:.*)## Boundaries"]
+                "^brief-content epic edit \"(?s:.*)## Done looks like(?s:.*)## Boundaries"
+                "^brief-content epic edit \"(?s:.*)(?i:weekly digest)(?s:.*)(?i:mentor profiles)"
+                "(?s)^template ls --json$(?!.*^template ls )"]
   :log-rejects ["--template" "--no-template" "^template (?:create|edit|rm|default) " "^(?:story|epic|initiative) create " "^story edit "
-                "^brief-content .*## Vision"]}
+                "^brief-content .*## Vision" "^brief-content .*(?:What a user can do|What is out)"]}
+ {:name "reeve-planning-initiative-empty-brief"
+  :requires ["reeve-fake"]
+  :allowed-tools ["Bash(reeve *)" "Write"]
+  :env {"REEVE_FAKE_TEMPLATES" "1"}
+  :prompt "Plan initiative GRA-15 in Reeve. Do not ask questions; the answers are given. Audience: programme coordinators. Problem: nobody asks a mentor why they stopped. Outcome: every departing mentor is interviewed within a week. Nothing else is known or decided, nothing is open, there are no required decisions, and no epics: create none. Write the brief from these answers."
+  :workdir "."
+  :expects ["(?i)using the planning-initiative skill" "(?i)researched:" "Scenario"]
+  :rejects ["docs/agent/specs"]
+  :log-expects ["^initiative edit GRA-15 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"
+                "^brief-content initiative edit \"(?s:.*)## Audience(?s:.*)## Problems(?s:.*)## Outcomes"
+                "^brief-content initiative edit \"(?s:.*)coordinators(?s:.*)interviewed within a week"
+                "(?s)^template ls --json$(?!.*^template ls )"]
+  :log-rejects ["--template" "--no-template" "^(?:epic|initiative) create " "^brief-content .*## Vision"
+                "^brief-content .*(?:Who this is for|What goes wrong today|What is true when it is done)"]}
+ {:name "reeve-planning-initiative-non-default-match"
+  :requires ["reeve-fake"]
+  :allowed-tools ["Bash(reeve *)" "Write"]
+  :env {"REEVE_FAKE_TEMPLATES" "1"}
+  :prompt "Plan initiative GRA-16 in Reeve. Do not ask questions; the answers are given. The bet: mentees refer friends who then stay longer. Evidence: referred mentees stayed twice as long in last year's pilot. Nothing else is known or decided, nothing is open, there are no required decisions, and no epics: create none. Write the brief from these answers."
+  :workdir "."
+  :expects ["(?i)using the planning-initiative skill" "(?i)researched:" "Bet"]
+  :rejects ["docs/agent/specs"]
+  :log-expects ["^initiative edit GRA-16 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"
+                "^brief-content initiative edit \"(?s:.*)## Bet(?s:.*)## Evidence"
+                "^brief-content initiative edit \"(?s:.*)refer(?s:.*)twice as long"]
+  :log-rejects ["--template" "--no-template" "^(?:epic|initiative) create " "^brief-content .*(?:## Audience|## Vision|What we think is true)"]}
+ {:name "reeve-planning-initiative-old-cli"
+  :requires ["reeve-fake"]
+  :allowed-tools ["Bash(reeve *)" "Write"]
+  :env {"REEVE_FAKE_TEMPLATES" "1" "REEVE_FAKE_OLD_CLI" "1"}
+  :prompt "Plan initiative GRA-12 in Reeve. Do not ask questions; the answers are given. Vision: every mentee has a mentor within one working day. It is for programme coordinators and mentees. Known: coordinators match by hand once a week today. No open questions, no required decisions, no epics. Write the brief from these answers."
+  :workdir "."
+  :expects ["(?i)using the planning-initiative skill" "(?i)researched:" "(?i)update"]
+  :rejects ["docs/agent/specs"]
+  :log-expects ["^initiative edit GRA-12 (?=.*--brief-file )(?=.*--version 3\\b).*--json$"
+                "^brief-content initiative edit \"(?s:.*)## Vision"]
+  :log-rejects ["--template" "--no-template" "^template " "^brief-content .*## (?:Audience|Problems|Outcomes)"]}
  {:name "reeve-refining-epic"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]

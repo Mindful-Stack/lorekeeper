@@ -53,7 +53,8 @@
 // Brief templates (Reeve CLI 0.9.0): `template ls [--level initiative|epic]`, `template show <ID>`, and an admin's
 // `template create|edit|rm|default`, kept in the state file; nothing is seeded, except under REEVE_FAKE_TEMPLATES=1 (GRA-916):
 // initiative templates Scenario (the default) and Bet, an epic template Outline (the default), initiative GRA-14 and epic
-// GRA-23 whose briefs are the default template's text, unfilled. The fake stands for a member's token,
+// GRA-23 whose briefs are the default template's text, unfilled, GRA-15 with an empty brief and GRA-16 holding the text of
+// the non-default Bet. The fake stands for a member's token,
 // so the four writes answer `forbidden`, exit 2; REEVE_FAKE_ROLE=admin makes it an admin's (`auth status` says so) and
 // the writes follow the planner's rules (handler/brief_templates.rs): a name of 1 to 100 characters on one line, unique
 // at its level whatever its case; a body that is not blank; a create that is there with the same body changes nothing
@@ -385,6 +386,8 @@ const initiatives = {
   'GRA-13': initiative('GRA-13', 'Mentor onboarding', { brief: 'New mentors get started without help.', horizon: 'Now', owner: 'sam@example.com' }),
   // REEVE_FAKE_TEMPLATES=1: an initiative whose brief is the default template's text, nothing filled in.
   ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { 'GRA-14': initiative('GRA-14', 'Mentor feedback loop', { brief: SEED_TEMPLATES[0].body, horizon: 'Next', owner: 'dan@example.com' }) } : {}),
+  // GRA-15: an empty brief (the default applies); GRA-16: the text of Bet, a template that is not the default (its layout stays).
+  ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { 'GRA-15': initiative('GRA-15', 'Mentor exit interviews', { horizon: 'Next', owner: 'dan@example.com' }), 'GRA-16': initiative('GRA-16', 'Mentee referrals', { brief: SEED_TEMPLATES[1].body, horizon: 'Later', owner: 'dan@example.com' }) } : {}),
 };
 const epics = {
   'GRA-20': epic('GRA-20', 'Matching queue', { brief: 'Match mentors through a queue.', initiative: 'GRA-12', version: 2 }),

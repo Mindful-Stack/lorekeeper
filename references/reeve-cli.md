@@ -72,8 +72,9 @@ with `--template` answers `ok` with an empty brief, whatever name it gave. So be
 templates; say so, and go on without them (see *Brief templates*).
 `--template` on `initiative edit` and `epic edit` (filling a blank brief, *Brief templates*) is newer still (the
 `reeve-planner` release that ships it is not numbered yet): an older CLI answers it with a usage error (an unexpected
-argument `--template`), and an older planner ignores it: the CLI then exits 1 with "this server is older than this
-CLI and ignored --template", the edit's other flags already written and the version raised. *Filling a blank brief*
+argument `--template`), and an older planner ignores it: the CLI then answers an `internal` error, exit 1, whose
+message starts "this server is older than this CLI and ignored --template", the edit's other flags already written and
+the version raised. *Filling a blank brief*
 says what to do.
 The decision queue's lanes and discovery rows (`lane` and `under` on each entry, and `value.discoveries[]`: see *The
 decision queue*) need `reeve-planner` 0.8.0 or later, against a server that sends them: the CLI re-serialises what it
@@ -374,7 +375,7 @@ the user asks for what it does, with the command written as shown.
 | `reeve story create --epic <KEY> --title <title> --kind story --description <text> --idempotency-key <key> --json` / `reeve story edit <KEY> --version <n> --description <text> --json` | a one-line description inline, in place of `--description-file` |
 | `reeve initiative create --title <title> --horizon <bucket> --template <template name> --idempotency-key <key> --json` / `reeve epic create --initiative <KEY> --title <title> --template <template name> --idempotency-key <key> --json` | starts the brief from the planner's brief template of that level with that name, in place of a brief (`--template` with `--brief` or `--brief-file` is a usage error); a name the level has no template for is a `validation` error and nothing is created; `value.brief` is the brief the item got (see *Brief templates*) |
 | `reeve initiative create --title <title> --horizon <bucket> --no-template --idempotency-key <key> --json` / `reeve epic create --initiative <KEY> --title <title> --no-template --idempotency-key <key> --json` | starts the brief empty: with neither a brief nor `--template`, a create starts from the level's default brief template when an admin has marked one, and `--no-template` asks for none |
-| `reeve initiative edit <KEY> --version <n> --template <template name> --json` / `reeve epic edit <KEY> --version <n> --template <template name> --json` | fills a blank brief (empty after trimming) from the planner's brief template of that level with that name, compared trimmed and without regard to case; it combines with the edit's other flags (`--title`, `--horizon`, `--initiative`, …), and beside `--brief` or `--brief-file` it is a usage error (exit 1, nothing sent). A brief that is not blank, and a name the level has no template for, are `validation` errors, exit 1, nothing written. Send it only after a read showed the brief blank. `value` is the edited initiative or epic, with `value.brief` the template's body and the new `value.version`. A stale `--version` is a `conflict`, checked first. Against an older planner the CLI exits 1 with "this server is older than this CLI and ignored --template", the other flags already written: re-read before anything else (see *Brief templates*) |
+| `reeve initiative edit <KEY> --version <n> --template <template name> --json` / `reeve epic edit <KEY> --version <n> --template <template name> --json` | fills a blank brief (empty after trimming) from the planner's brief template of that level with that name, compared trimmed and without regard to case; it combines with the edit's other flags (`--title`, `--horizon`, `--initiative`, …), and beside `--brief` or `--brief-file` it is a usage error (exit 1, nothing sent). A brief that is not blank, and a name the level has no template for, are `validation` errors, exit 1, nothing written. Send it only after a read showed the brief blank. `value` is the edited initiative or epic, with `value.brief` the template's body and the new `value.version`. A stale `--version` is a `conflict`, checked before the stored brief and the name. Against an older planner the CLI answers an `internal` error, exit 1, whose message starts "this server is older than this CLI and ignored --template", the other flags already written: re-read before anything else (see *Brief templates*) |
 | `reeve story edit <KEY> --version <n> --no-owner --json` | clears the story's owner (`--no-owner` in place of `--owner`) |
 | `reeve initiative edit <KEY> --version <n> --no-owner --no-target-month --json` | clears the initiative's owner and target month (each in place of its setter; either alone is allowed) |
 | `reeve story block <KEY> --by <OTHER> --json` / `reeve story unblock <KEY> --by <OTHER> --json` | records that story `<OTHER>` blocks story `<KEY>`, or takes that back: the blocker is the one relation between items that holds a story back (kb/ADR-0027; an item link never does, see *Item links and web links*). Both are stories (any other item is `not_found`); `value` is empty, and the story's `blocked_by[]` (`reeve story show <KEY> --json`) lists its blockers. Blocking what is blocked, or unblocking what is not, changes nothing |
@@ -891,8 +892,9 @@ whatever the default (*Plans*).
 template with that name as the brief, compared trimmed and without regard to case, and only while the stored brief is
 blank (empty after trimming): a template never replaces a brief. The flag combines with the edit's other flags; beside
 `--brief` or `--brief-file` it is a usage error (exit 1, nothing sent). The answer is `ok` with the edited item, its
-`value.brief` the template's body. The version is checked first: a `--version` that is not the item's current one is a
-`conflict` (exit 1, with `current`), also when someone wrote the brief since your read, so the template never goes
+`value.brief` the template's body. The version is checked before the stored brief and the template's name (after the
+item and an epic's `--initiative` given as an external reference are resolved, either of which can be `not_found`
+first): a `--version` that is not the item's current one is a `conflict` (exit 1, with `current`), also when someone wrote the brief since your read, so the template never goes
 over a brief. Re-read the item; if its brief is still blank, retry once with the new version, otherwise do not send the
 template. Then each refusal is a `validation` error, exit 1, and writes nothing, the other flags of the edit included:
 
@@ -903,9 +905,10 @@ template. Then each refusal is a `validation` error, exit 1, and writes nothing,
 Send `--template` only after a read (`reeve initiative show` or `reeve epic show`) showed the brief blank.
 
 An older planner ignores the flag: it writes the edit's other flags, raises the version and answers with the brief
-still blank. The CLI notices and exits 1 with no envelope on stdout, writing to stderr
-`error: this server is older than this CLI and ignored --template: it saved <KEY> as version <n> with the brief still empty. Ask the operator to upgrade the server.`
-That edit was written: do not resend it or its other flags. Re-read the item (`show`) before anything else, tell the
+still blank. The CLI notices and reports it as any error, exit 1: with `--json`, stdout carries the error envelope
+`{"outcome":"error","code":"internal","message":"this server is older than this CLI and ignored --template: it saved <KEY> as version <n> with the brief still empty. Ask the operator to upgrade the server."}`
+(in text mode, stderr carries `error: ` and the same message). Recognise it by `code` `internal` and a `message`
+starting `this server is older than this CLI and ignored --template`. That edit was written: do not resend it or its other flags. Re-read the item (`show`) before anything else, tell the
 user the planner is older than the flag and the brief is still empty, and go on without the template (the user can
 fill the brief by hand).
 

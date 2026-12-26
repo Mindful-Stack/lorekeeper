@@ -1695,11 +1695,11 @@ test("an epic edit checks a current-prefix parent's existence after the template
   const epic = blankEpic(log, 1);
   const other = blankEpic(log, 2);
   const unknown = runIn(log, editArgs('epic', epic.key, epic.version, '--template', 'Nobody', '--initiative', other.key));
-  assert.deepEqual([unknown.status, unknown.envelope.code], [1, 'validation'], 'the template is checked first');
+  assert.deepEqual([unknown.status, unknown.envelope.code], [1, 'validation'], 'an unknown template is answered before a native parent is looked up');
   const stale = runIn(log, editArgs('epic', epic.key, epic.version + 1, '--template', 'Outline', '--initiative', 'GRA-9999'));
-  assert.deepEqual([stale.status, stale.envelope.code], [1, 'conflict'], 'then the version');
+  assert.deepEqual([stale.status, stale.envelope.code], [1, 'conflict'], 'a stale version is answered before a native parent is looked up');
   const gone = runIn(log, editArgs('epic', epic.key, epic.version, '--template', 'Outline', '--initiative', 'GRA-9999'));
-  assert.deepEqual([gone.status, gone.envelope.code], [1, 'not_found'], 'then the parent');
+  assert.deepEqual([gone.status, gone.envelope.code], [1, 'not_found'], 'a native parent that names nothing is not_found once version and template pass');
   unchanged(log, 'epic', epic.key, epic);
   // only a native key defers: zero, a leading zero or a number past i64 is no key, resolved first like a reference
   for (const ref of ['GRA-0', 'GRA-012', 'GRA-9223372036854775808']) {

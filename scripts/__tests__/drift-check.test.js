@@ -910,7 +910,7 @@ test('gather: an untracked symlink is listed but not read', () => withTmp((tmp) 
 // ------------------------------------------------- Codex round 3 (lk70.codex3)
 
 test('codePart: a closed block comment is skipped and the code after it kept', () => {
-    assert.equal(D.codePart('send(/* retry */ LegacyBlockPolicy());', '.cs'), 'send( LegacyBlockPolicy());');
+    assert.equal(D.codePart('send(/* retry */ LegacyBlockPolicy());', '.cs'), 'send(  LegacyBlockPolicy());');
     assert.equal(D.codePart('a(); /* open', '.ts').trim(), 'a();');
     assert.ok(D.isComment('send(/* retry */ x);', '.cs'));
 });
@@ -990,6 +990,52 @@ test('gather: an untracked symlink does not overwrite a staged deletion', () => 
     assert.deepEqual(b.untracked, ['src/lost.cs']);
     assert.deepEqual(b.vanished.LostThing.map(([p]) => p), ['docs/design.md']);
 }));
+
+// ------------------------------------------------- Codex round 4 (lk70.codex4)
+
+test('codePart: an SQL block comment is not code', () => {
+    assert.equal(D.codePart('/* LegacySqlPolicy was removed */', '.sql').trim(), '');
+    assert.equal(D.codePart('SELECT 1; /* LegacySqlPolicy */', '.sql').trim(), 'SELECT 1;');
+});
+
+test('gather: a call replaced by an SQL block comment is vanished', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'db/q.sql': 'SELECT LegacySqlPolicy();\n',
+        'docs/design.md': 'Queries call LegacySqlPolicy.\n',
+    });
+    write(r, 'db/q.sql', '/* LegacySqlPolicy was removed */\n');
+    assert.ok('LegacySqlPolicy' in gather(r).vanished);
+}));
+
+test('codePart: cutting a block comment keeps the identifiers on each side apart', () => {
+    assert.ok(D.vanishedCandidates([D.codePart('LegacyTypePolicy/* nullable */handler;', '.cs')], []).has('LegacyTypePolicy'));
+});
+
+test('codePart: JSX closing tags and postfix division are not regex literals', () => {
+    assert.equal(D.codePart('const view = <div>OK</div>; // LegacyViewPolicy', '.tsx').trim(), 'const view = <div>OK</div>;');
+    assert.equal(D.codePart('const half = n++ / 2; // LegacyMathPolicy', '.js').trim(), 'const half = n++ / 2;');
+});
+
+test('codePart: PowerShell # after a statement separator is a comment', () => {
+    assert.equal(D.codePart('Write-Output ok;# LegacyJobPolicy was removed', '.ps1'), 'Write-Output ok;');
+});
+
+test('gather: a large untracked file over a staged deletion does not overflow the stack', () => withTmp((tmp) => {
+    const r = repoWith(tmp, { 'src/big.cs': 'class BigThing {}\n' });
+    sh(r, 'rm', '-q', 'src/big.cs');
+    fs.mkdirSync(path.join(r, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(r, 'src/big.cs'), 'x = 1;\n'.repeat(160000));
+    const b = gather(r);
+    assert.deepEqual(b.deleted, ['src/big.cs']);
+}));
+
+test('codePart: a long minified line with many divisions scans in linear time', () => {
+    const line = 'a=b/c;'.repeat(40000); // 240 KB
+    const t0 = process.hrtime.bigint();
+    assert.equal(D.codePart(line, '.js'), line);
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    assert.ok(ms < 1000, `${ms} ms`);
+});
 
 // ---------------------------------------------------- the skill and its wiring
 

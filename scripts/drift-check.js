@@ -169,10 +169,14 @@ const CS_EXTS = new Set(['.cs', '.razor', '.cshtml']);
 // `${#a}` and `a#b` are code.
 const WORD_HASH_EXTS = new Set(['.sh', '.ps1', '.yml', '.yaml']);
 // After these (or nothing) a `/` in JavaScript starts a regex literal, not a division.
-const REGEX_AFTER = new Set('(,=:[!&|?{};+-*%<>~^'.split(''));
+// `<` and `>` are left out: after them a `/` is a JSX closing tag (`</div>`) or `/>`.
+const REGEX_AFTER = new Set('(,=:[!&|?{};+-*%~^'.split(''));
 const REGEX_KEYWORDS = /\b(?:return|typeof|case|do|else|in|of|void|yield|await|delete|throw|new)$/;
 
 // The line-comment markers of a file with extension `ext`.
+// Files whose /* … */ block comments scanLine cuts out.
+const BLOCK_EXTS = new Set([...SLASH_EXTS, '.css', '.sql']);
+
 function lineMarkers(ext) {
     const m = [];
     if (SLASH_EXTS.has(ext)) m.push('//');
@@ -187,12 +191,23 @@ function lineMarkers(ext) {
 // JavaScript regex literals are code, whatever they contain. In Rust `'` is a lifetime.
 function scanLine(line, ext) {
     const markers = lineMarkers(ext);
-    const blocks = SLASH_EXTS.has(ext) || ext === '.css';
+    const blocks = BLOCK_EXTS.has(ext);
     if (!markers.length && !blocks) return { code: line, comment: false };
     const quotes = ext === '.rs' ? '"' : '"\'`';
     let code = '';
     let comment = false;
-    const prevCode = () => code.trimEnd();
+    // The last few characters of code before any blanks, kept as we go so a long line
+    // stays linear; a blank run between them counts as one space.
+    let tail = '';
+    let gap = false;
+    let regexOk = true; // once a "regex" ran off the end of the line, none can close
+    const append = (t) => {
+        code += t;
+        const trimmed = t.trimEnd();
+        if (trimmed) tail = (tail + (gap ? ' ' : '') + trimmed).slice(-16);
+        gap = trimmed.length < t.length;
+    };
+    const prevCode = () => tail;
     for (let i = 0; i < line.length;) {
         const c = line[i];
         if (quotes.includes(c)) {
@@ -205,7 +220,7 @@ function scanLine(line, ext) {
                 else if (line[j] === c) break;
                 else j++;
             }
-            code += line.slice(i, j + 1);
+            append(line.slice(i, j + 1));
             i = j + 1;
             continue;
         }
@@ -213,12 +228,14 @@ function scanLine(line, ext) {
             const close = line.indexOf('*/', i + 2);
             comment = true;
             if (close < 0) break;
+            code += ' '; // keeps `A/* x */B` two names
             i = close + 2;
             continue;
         }
         if (JS_EXTS.has(ext) && c === '/' && line[i + 1] !== '/' && line[i + 1] !== '*') {
             const prev = prevCode();
-            if (!prev || REGEX_AFTER.has(prev[prev.length - 1]) || REGEX_KEYWORDS.test(prev)) {
+            const postfix = prev.endsWith('++') || prev.endsWith('--'); // `n++ / 2` divides
+            if (regexOk && !postfix && (!prev || REGEX_AFTER.has(prev[prev.length - 1]) || REGEX_KEYWORDS.test(prev))) {
                 let j = i + 1;
                 let inClass = false;
                 while (j < line.length) {
@@ -228,22 +245,26 @@ function scanLine(line, ext) {
                     else if (line[j] === '/' && !inClass) break;
                     j++;
                 }
-                code += line.slice(i, j + 1);
-                i = j + 1;
-                continue;
+                // An unclosed "regex" was a division after all; read on as code.
+                if (j < line.length) {
+                    append(line.slice(i, j + 1));
+                    i = j + 1;
+                    continue;
+                }
+                regexOk = false;
             }
         }
         const atLineMarker = markers.some((mk) => line.startsWith(mk, i));
         if (atLineMarker) {
             const shebang = c === '#' && line[i + 1] === '!' && !line.slice(0, i).trim();
             const wordStart = c !== '#' || !WORD_HASH_EXTS.has(ext) || i === 0
-                || /\s/.test(line[i - 1]) || (ext === '.sh' && ';&|()'.includes(line[i - 1]));
+                || /\s/.test(line[i - 1]) || ((ext === '.sh' || ext === '.ps1') && ';&|()'.includes(line[i - 1]));
             if (!shebang && wordStart) {
                 comment = true;
                 break;
             }
         }
-        code += c;
+        append(c);
         i++;
     }
     return { code, comment };
@@ -258,7 +279,7 @@ function isComment(line, ext) {
 // closed block comments cut out and any trailing comment dropped.
 function codePart(line, ext) {
     const s = line.trim();
-    const blockThenCode = s.startsWith('/*') && s.includes('*/');
+    const blockThenCode = BLOCK_EXTS.has(ext) && s.startsWith('/*') && s.includes('*/');
     if (isWholeComment(line, ext) && !blockThenCode) return '';
     return scanLine(line, ext).code;
 }
@@ -597,7 +618,7 @@ function gather(repoArg, opts = {}) {
         // Listed as git reports it; only the content read is guarded (a symlink is not read).
         const text = readInside(root, p);
         const added = text === null ? [] : text.split(/\r?\n/);
-        if (diff[p]) diff[p].added.push(...added);
+        if (diff[p]) diff[p].added = diff[p].added.concat(added);
         else diff[p] = { hunks: [], added, removed: [], isNew: true };
     }
 

@@ -474,7 +474,16 @@ const withGoals = (s) => ({ ...s, goals: servedBy(s).map(({ goal: g, via }) => (
 const createdDecisions = () => Object.values(state.creates).filter((v) => !Array.isArray(v) && 'decider' in v);
 const kindOf = (v) => ('criteria' in v ? 'story' : 'horizon' in v ? 'initiative' : 'epic');
 const all = (table, kind) => Object.values({ ...table, ...Object.fromEntries(Object.entries(itemsOf()).filter(([, v]) => kindOf(v) === kind)) });
-const save = (item) => withState((state) => { (state.items ||= {})[item.key] = item; return item; });
+// Activity appended by the fixture's own writes, newest first, per item key (state.activity); seeded items also have a canned history.
+const logActivity = (st, item, action, payload) => { const a = ((st.activity ||= {})[item.key] ||= []); a.unshift({ id: 1000 + Object.values(st.activity).reduce((n, l) => n + l.length, 0), at: NOW, actor: 'dan@example.com', via: 'interactive', entity_type: kindOf(item), entity_key: item.key, action, payload }); };
+const save = (item) => withState((st) => {
+  const before = (st.items || {})[item.key] || stories[item.key] || epics[item.key] || initiatives[item.key];
+  const changed = before ? Object.keys(item).filter((k) => k !== 'version' && JSON.stringify(item[k]) !== JSON.stringify(before[k])) : [];
+  (st.items ||= {})[item.key] = item;
+  if (before && item.delivery !== before.delivery) logActivity(st, item, 'moved', { to: item.delivery, ...(item.resolution ? { resolution: item.resolution } : {}) });
+  else if (before && changed.length) logActivity(st, item, 'edited', { fields: changed });
+  return item;
+});
 // Where a create is stored: an item create under its level and key, as each of the planner's item tables keeps its
 // own keys (a key is one word, so the space keeps the two apart); any other create under its key.
 const createKey = (level) => (level ? `${level} ${f['idempotency-key']}` : f['idempotency-key']);
@@ -484,7 +493,10 @@ const mint = (build, level) => withState((state) => {
   const key = createKey(level);
   if (!(key in state.creates)) {
     state.creates[key] = build(state.next++);
-    if (state.creates[key].key) (state.items ||= {})[state.creates[key].key] = state.creates[key];
+    if (state.creates[key].key) {
+      (state.items ||= {})[state.creates[key].key] = state.creates[key];
+      logActivity(state, state.creates[key], 'created', 'criteria' in state.creates[key] ? { title: state.creates[key].title, kind: state.creates[key].kind } : { title: state.creates[key].title });
+    }
   }
   return state.creates[key];
 });
@@ -860,14 +872,21 @@ const promisedMatches = (which, p) => {
 };
 const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
 
-// An item's activity feed (reeve-protocol ActivityEntryDto rows), newest first; --limit is 1 to 500 (default 50), else clap refuses.
-const activityOf = (item, entityType) => {
-  const n = f.limit === undefined ? 50 : Number(f.limit); // --limit is checked before the call is logged
-  const row = (id, at, action, payload) => ({ id, at, actor: 'dan@example.com', via: 'interactive', entity_type: entityType, entity_key: item.key, action, payload });
-  const created = entityType === 'story' ? { title: item.title, kind: item.kind } : { title: item.title };
-  return [row(3, '2026-10-20T08:30:00Z', 'edited', { fields: ['title'] }), row(2, '2026-10-20T08:00:00Z', 'edited', { fields: ['description'] }), row(1, '2026-10-19T16:45:00Z', 'created', created)].slice(0, n);
+// An item's activity feed (reeve-protocol ActivityEntryDto rows), newest first: what this run's writes appended, then the
+// canned history of a seeded item (GRA-31 has 60 entries, so the default of 50 cuts; any other 3). --limit is checked before the call is logged.
+// The key is looked up at the requested level only, as the real CLI does: an epic's key under `story activity` is not_found.
+const activityOf = (table, entityType) => {
+  const item = find(table, p0);
+  if (kindOf(item) !== entityType) error('not_found', `no ${entityType} ${p0}`);
+  const n = f.limit === undefined ? 50 : Number(f.limit);
+  const seeded = table[item.key];
+  const count = item.key === 'GRA-31' ? 60 : 3;
+  const canned = seeded ? Array.from({ length: count }, (_, k) => count - k).map((i) => ({
+    id: i, at: new Date(Date.parse('2026-10-19T16:45:00Z') + (i - 1) * 60000).toISOString().replace('.000', ''), actor: 'dan@example.com', via: 'interactive', entity_type: entityType, entity_key: item.key,
+    action: i === 1 ? 'created' : 'edited', payload: i === 1 ? (entityType === 'story' ? { title: seeded.title, kind: seeded.kind } : { title: seeded.title }) : { fields: [i % 2 ? 'description' : 'title'] },
+  })) : [];
+  return [...((state.activity || {})[item.key] || []), ...canned].slice(0, n);
 };
-
 ({
   // REEVE_FAKE_CLI_CURRENT / REEVE_FAKE_CLI_SERVER set the two builds (40 hex characters); unset, both are null.
   'auth status': () => ok({ url: 'http://127.0.0.1:7474', token_from_env: false, email: 'dan@example.com', role: ADMIN ? 'admin' : 'member', token_kind: 'interactive', cli: { current: process.env.REEVE_FAKE_CLI_CURRENT || null, server: process.env.REEVE_FAKE_CLI_SERVER || null } }),
@@ -912,9 +931,9 @@ const activityOf = (item, entityType) => {
     ok({ story: withLinks(withGoals(withPromise(s))), epic: e, initiative: i, required_decisions: required, blockers: blockedByOf(s).map((k) => { const b = storyOf(k); return { key: k, title: b.title, delivery: b.delivery, owner: b.owner ?? null }; }), comments: [comment(1, 'sam@example.com', 'Coordinators want to see every retry.', { on_story: s.key }), ...thread({ on_story: s.key })], readiness: readinessOf(s), goals: served, attachments: attachmentsOf(s) });
   },
   // GET /<level>/<key> then GET /activity?entity_type&entity_key&limit: the item's ActivityEntryDto rows, newest first; --limit 1 to 500 (default 50).
-  'story activity': () => ok(activityOf(find(stories, p0), 'story')),
-  'epic activity': () => ok(activityOf(find(epics, p0), 'epic')),
-  'initiative activity': () => ok(activityOf(find(initiatives, p0), 'initiative')),
+  'story activity': () => ok(activityOf(stories, 'story')),
+  'epic activity': () => ok(activityOf(epics, 'epic')),
+  'initiative activity': () => ok(activityOf(initiatives, 'initiative')),
   'story show': () => ok(withLinks(withGoals(withPromise(find(stories, p0))))),
   // POST and DELETE /stories/<key>/blocks: the answer is empty; a block that is there, or one that is not, changes nothing.
   'story block': () => { const s = storyNamed(p0); const b = storyNamed(f.by); if (!s.blocked_by.includes(b.key)) save({ ...s, blocked_by: [...s.blocked_by, b.key] }); ok({}); },

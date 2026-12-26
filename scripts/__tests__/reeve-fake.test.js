@@ -897,25 +897,38 @@ test('blocked_by is owner-scoped: same-owner active blocker and a testing blocke
   assert.deepEqual(blockedBy('GRA-45'), [], 'testing blocker');
 });
 test('story, epic and initiative activity answer the item\'s entries newest first and check --limit and the key', () => {
-  for (const [level, key, type] of [['story', 'GRA-31', 'story'], ['epic', 'GRA-20', 'epic'], ['initiative', 'GRA-12', 'initiative']]) {
-    const r = run([level, 'activity', key, '--json']);
-    assert.equal(r.status, 0, level);
-    const rows = r.envelope.value;
+  for (const [level, key] of [['story', 'GRA-31'], ['epic', 'GRA-20'], ['initiative', 'GRA-12']]) {
+    const rows = run([level, 'activity', key, '--json']).envelope.value;
     assert.deepEqual(Object.keys(rows[0]), ['id', 'at', 'actor', 'via', 'entity_type', 'entity_key', 'action', 'payload']);
-    assert.ok(rows.every((e) => e.entity_type === type && e.entity_key === key && ['interactive', 'automation', 'system'].includes(e.via)), level);
+    assert.ok(rows.every((e) => e.entity_type === level && e.entity_key === key && ['interactive', 'automation', 'system'].includes(e.via)), level);
     assert.deepEqual(rows.map((e) => e.at), [...rows.map((e) => e.at)].sort().reverse(), 'newest first');
-    assert.deepEqual(Object.keys(rows.find((e) => e.action === 'created').payload), type === 'story' ? ['title', 'kind'] : ['title']);
-    assert.equal(run([level, 'activity', key, '--limit', '1', '--json']).envelope.value.length, 1);
+    const all = run([level, 'activity', key, '--limit', '500', '--json']).envelope.value;
+    assert.deepEqual(Object.keys(all.find((e) => e.action === 'created').payload), level === 'story' ? ['title', 'kind'] : ['title']);
+    assert.deepEqual(run([level, 'activity', key, '--limit', '1', '--json']).envelope.value, rows.slice(0, 1), 'the limit keeps the newest row');
     assert.equal(run([level, 'activity', key, '--limit', '500', '--json']).status, 0, '500 is the boundary');
     assert.equal(run([level, 'activity', 'GRA-999', '--json']).envelope.code, 'not_found');
-    assert.equal(run([level, 'activity', 'gra-31', '--json']).status, 1, 'a lowercase key is a usage error');
     for (const v of ['0', '501', '1.0', '1e2', '0x10']) {
-      const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
-      const bad = run([level, 'activity', 'GRA-999', '--limit', v, '--json'], { REEVE_FAKE_LOG: log });
-      assert.deepEqual([bad.status, bad.envelope], [1, null], `${level} ${v}`);
-      assert.ok(!fs.existsSync(log) || fs.readFileSync(log, 'utf8') === '', `${level} ${v}: no log line`);
+      const bad = run([level, 'activity', 'GRA-999', '--limit', v, '--json']);
+      assert.deepEqual([bad.status, bad.envelope, bad.log], [1, null, ''], `${level} ${v}`);
     }
+    const lower = run([level, 'activity', 'gra-31', '--json']);
+    assert.deepEqual([lower.status, lower.envelope, lower.log], [1, null, ''], 'a lowercase key is a usage error and is not logged');
   }
+});
+test('story activity applies the default limit of 50 to a long history', () => {
+  assert.equal(run(['story', 'activity', 'GRA-31', '--json']).envelope.value.length, 50);
+  assert.equal(run(['story', 'activity', 'GRA-31', '--limit', '500', '--json']).envelope.value.length, 60);
+});
+test('activity is looked up at its own level, and a write appends to the history instead of rewriting it', () => {
+  const log = freshLog();
+  const go = (args) => runIn(log, args).envelope;
+  const epic = go(['epic', 'create', '--initiative', 'GRA-12', '--title', 'Billing', '--brief', 'b', '--idempotency-key', KEY, '--json']).value.key;
+  assert.equal(go(['story', 'activity', epic, '--json']).code, 'not_found', 'an epic is not a story');
+  assert.equal(go(['initiative', 'activity', epic, '--json']).code, 'not_found');
+  go(['epic', 'edit', epic, '--version', '1', '--title', 'Invoicing', '--json']);
+  const rows = go(['epic', 'activity', epic, '--json']).value;
+  assert.deepEqual(rows.map((e) => e.action), ['edited', 'created']);
+  assert.deepEqual(rows[1].payload, { title: 'Billing' }, 'the creation keeps its original title');
 });
 test('story show answers one story with its version, delivery, owner and criteria; an unknown key is not_found', () => {
   const r = run(['story', 'show', 'GRA-31', '--json']);

@@ -61,6 +61,7 @@ them. A `not_found` from `reeve link` when every key the command names was read 
 of this run means the planner is older, not that an item is missing; to tell, run
 `reeve link ls <KEY> --json` on a key just read: `not_found` there means the planner has no item
 links.
+`reeve story|epic|initiative activity` needs a CLI that has the subcommand; `reeve-planner` 0.10.0 builds differ on it, so the version string does not say. An older CLI answers it with a usage error (an unrecognized subcommand): tell the user to update the CLI and go on without it.
 Brief templates (`reeve template`, and `--template` and `--no-template` on `initiative create` and
 `epic create`) need `reeve-planner` 0.9.0 or later and a planner running it: an older CLI answers
 `reeve template` and the two flags with a usage error (an unrecognized subcommand, an unexpected

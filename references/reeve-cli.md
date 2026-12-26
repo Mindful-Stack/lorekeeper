@@ -402,8 +402,9 @@ decides* in each skill), with the resolution the user gave, and confirms first (
   the story it made, and an edit under a stale `--version` is a `conflict` first. Place the work in an open epic from
   `epic ls`, or ask the user whether to reopen the closed one.
 - **Plans.** `reeve apply` refuses a plan in which a story names an existing epic that is closed: `epic_closed`
-  (exit 2), and nothing is written. Ask the user for an open epic for that story (or whether to reopen the closed
-  one), change the plan, and apply again.
+  (exit 2), after the plan's `validation` check and before anything is written. A story an earlier apply of the same
+  plan id already made is skipped, so a retry resumes. Ask the user for an open epic for that story (or whether to
+  reopen the closed one), change the plan, and apply again (see *Plans* for a close that races in mid-plan).
 - **Reading closed epics.** `epic ls` lists open epics only, and so does the planner's MCP `list_epics`;
   `epic ls --all` lists closed ones too, each with `closed` set. A closed epic is never a place to put work: list one
   only as context, worded as *Wording the planner's answers* says.
@@ -533,10 +534,14 @@ the path reads standard input. The CLI also reads YAML; the skills write JSON.
   every problem at once: a `validation` error whose message lists them, separated by `; `. This
   apply wrote nothing. Show every problem; fix what is the plan's own mistake (a name, a reference,
   a field) and apply again under the same id, at most once; content the user gave (a title, a
-  horizon, a decider, a web link's title or URL) is the user's to correct, never yours. A story
-  that names an existing epic which is closed is refused `epic_closed` (exit 2) by the same check,
-  so that apply wrote nothing either: a plan story names a closed epic; ask the user for an open
-  epic for it (or whether to reopen the closed one), then apply again (*Closing an epic*).
+  horizon, a decider, a web link's title or URL) is the user's to correct, never yours. After that
+  check, before anything is written, a story that names an existing epic which is closed is refused
+  `epic_closed` (exit 2), so a plan with `validation` problems gets those first. That apply wrote
+  nothing either: a plan story names a closed epic; ask the user for an open epic for it (or whether
+  to reopen the closed one), then apply again (*Closing an epic*). A story an earlier apply of the
+  same plan id already made is skipped, not checked, so a retry resumes after its epic has closed.
+  Rarely, an epic closed while the plan is being written refuses the story that would land in it,
+  mid-plan: that apply may be partly written, as below.
 - **Written piece by piece.** After the check each write commits on its own (the items, the
   decisions, the blockers, then each item link and each web link): a plan is not one transaction.
   A `validation` error that places each problem in the plan (`web link "Board" on "GRA-20": …`) is

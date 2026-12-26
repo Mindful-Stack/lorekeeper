@@ -1019,13 +1019,12 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
   'epic findings': () => { const e = find(epics, p0); ok(findingsOf(e, [e.initiative], all(stories, 'story').filter((x) => x.epic === e.key).length)); },
   // Open epics only; --all lists closed ones too (GRA-570).
   'epic ls': () => ok(all(epics, 'epic').filter((e) => (!f.initiative || e.initiative === f.initiative) && (f.all || !e.closed))),
-  // POST /epics/{key}/close (handler/epics.rs close_epic): a merge into itself is a validation error before anything is
-  // read; then closing again the same way answers the epic unchanged and another way is refused `epic_closed`; a merge
+  // POST /epics/{key}/close (handler/epics.rs close_epic): both keys are resolved first (not_found), and a merge into
+  // itself, however either is spelled, is a validation error; then closing again the same way answers the epic unchanged and another way is refused `epic_closed`; a merge
   // names another epic that is open; stories not done refuse the close, named in key order, unless a merge asks to move
   // them into its target. The close raises the version. It is decided and written under one state lock, the epic and
   // the moved stories together, and answered after the lock is released.
   'epic close': () => {
-    if (f.into !== undefined && f.into === p0) error('validation', 'an epic cannot be merged into itself');
     const key = epicNamed(p0).key;
     const into = f.into === undefined ? null : epicNamed(f.into).key;
     if (into === key) error('validation', 'an epic cannot be merged into itself');
@@ -1242,7 +1241,9 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     }
     if (errors.length) error('validation', errors.join('; '));
     // A plan story under an existing epic that is closed is refused `epic_closed` before anything is written (GRA-570).
-    const closedEpics = [...new Set(plan.stories.filter((x) => x.epic !== undefined && !(x.epic in refs)).map((x) => existing(x.epic, 'epic')))]
+    // A story an earlier apply of this plan id already made is skipped (it is answered created false), so a replay
+    // resumes after its epic closed.
+    const closedEpics = [...new Set(plan.stories.filter((x) => x.epic !== undefined && !(x.epic in refs) && !(earlier(x.name) && earlier(x.name).key)).map((x) => existing(x.epic, 'epic')))]
       .filter((k) => (itemsOf()[k] || epics[k]).closed);
     if (closedEpics.length) refusedAs(closedEpics.map((epic) => ({ reason: 'epic_closed', epic })));
     const keys = {};

@@ -240,6 +240,8 @@ if (f.ends && !/^\d{4}-\d{2}-\d{2}$/.test(f.ends)) usage(`invalid value '${f.end
 if (cmd === 'story ls') for (const n of ['limit', 'offset']) if (f[n] !== undefined && (!/^\+?\d+$/.test(f[n]) || Number(f[n]) > 4294967295)) usage(`invalid value '${f[n]}' for '--${n} <${n.toUpperCase()}>'`);
 // `<level> activity --limit` is an i64 range 1..=500 in the real CLI: clap's to check, so it fails before the call is logged.
 if (cmd.endsWith(' activity') && f.limit !== undefined && (!/^\+?\d+$/.test(f.limit) || Number(f.limit) < 1 || Number(f.limit) > 500)) usage(`invalid value '${f.limit}' for '--limit <LIMIT>': ${f.limit} is not in 1..=500`);
+// `story edit --rank` is an i32 in the real CLI (crates/reeve/src/commands/story.rs): clap's to check, so a bad one fails before the call is logged.
+if (cmd === 'story edit' && f.rank !== undefined && (!/^[+-]?\d+$/.test(f.rank) || Math.abs(Number(f.rank)) > 2147483648 || Number(f.rank) > 2147483647 || Number(f.rank) < -2147483648)) usage(`invalid value '${f.rank}' for '--rank <RANK>'`);
 // Sprint and goal ids are integers, a confidence one of three words and a verdict `<goal id>=<met|partly_met|missed>[:<note>]`:
 // clap's to check, so a malformed one is a usage error (exit 1) and reaches nothing.
 if ((cmd.startsWith('goal ') && cmd !== 'goal add') || (cmd === 'sprint show' && pos.length) || (cmd.startsWith('template ') && pos.length)) if (!/^\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);

@@ -976,6 +976,10 @@ test('activity entries carry the payloads Reeve logs for moves and blocks, and a
   const edit = runIn(log2, ['story', 'edit', 'GRA-31', '--version', '1', '--rank', '17', '--json']).envelope;
   assert.equal(edit.value.rank, 17);
   assert.deepEqual(runIn(log2, ['story', 'activity', 'GRA-31', '--limit', '1', '--json']).envelope.value[0].payload, { fields: ['rank'] });
+  for (const v of ['garbage', '1.5', '2147483648', '-2147483649', '']) {
+    const bad = run(['story', 'edit', 'GRA-32', '--version', '1', '--rank', v, '--json']);
+    assert.deepEqual([bad.status, bad.envelope, bad.log], [1, null, ''], `rank ${v}`);
+  }
 });
 test('story show answers one story with its version, delivery, owner and criteria; an unknown key is not_found', () => {
   const r = run(['story', 'show', 'GRA-31', '--json']);

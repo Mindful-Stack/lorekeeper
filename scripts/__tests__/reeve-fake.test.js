@@ -1590,16 +1590,18 @@ test('a --json after the delimiter is no global flag, and a literal -- body is a
 // before a bare --, -- ends the options, and an option that takes a value consumes the next token, even a --.
 test('--json and -- are parsed as clap does: a table', () => {
   const log = freshLog();
-  const K = ['--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:1'];
+  // a distinct key per case, so a refused call that wrote anyway would add a comment, not replay one
+  let n = 0;
+  const K = () => ['--idempotency-key', `refining-epic:GRA-20:0a1b2c3d:${++n}`];
   const run = (args) => spawnSync(fake, args, { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log, ...ADMIN } });
   const logSize = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '');
   const table = [
     // [args, outcome]: 'ok', or a usage error (exit 1, empty stdout, text on stderr)
     [['--json', 'story', 'show', 'GRA-31'], 'ok'],
     [['story', 'show', 'GRA-31', '--json'], 'ok'],
-    [['comment', 'add', '--item', 'GRA-31', ...K, '--body', '--', '--json'], 'ok'],
-    [['comment', 'add', '--item', 'GRA-31', ...K, '--json', '--body', 'text'], 'ok'],
-    [['comment', 'add', '--item', 'GRA-31', ...K, '--body', '--body', '--', '--json'], 'usage'],
+    [['comment', 'add', '--item', 'GRA-31', ...K(), '--body', '--', '--json'], 'ok'],
+    [['comment', 'add', '--item', 'GRA-31', ...K(), '--json', '--body', 'text'], 'ok'],
+    [['comment', 'add', '--item', 'GRA-31', ...K(), '--body', '--body', '--', '--json'], 'usage'],
     // valid arguments but no global flag: the fake answers --json calls only, and logs nothing
     [['search', '--', '--json'], 'validation'],
     [['goal', 'suggest', '2', 'on_track', '--', '--json'], 'validation'],
@@ -1617,5 +1619,5 @@ test('--json and -- are parsed as clap does: a table', () => {
     else if (want === 'usage') { assert.deepEqual([r.status, r.stdout], [1, ''], what); assert.notEqual(r.stderr, '', what); assert.equal(logSize(), before, `${what}: nothing is logged`); }
     else { assert.equal(JSON.parse(r.stdout).code, want, what); assert.equal(logSize(), before, `${what}: nothing is logged`); }
   }
-  assert.equal(runIn(log, ['comment', 'ls', '--item', 'GRA-31', '--json']).envelope.value.filter((c) => c.body === '--body').length, 0, 'no comment was written by a refused call');
+  assert.deepEqual(runIn(log, ['comment', 'ls', '--item', 'GRA-31', '--json']).envelope.value.map((c) => c.body), ['--', 'text'], 'only the two accepted calls wrote a comment');
 });

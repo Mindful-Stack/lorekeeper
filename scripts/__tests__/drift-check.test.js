@@ -1030,12 +1030,51 @@ test('gather: a large untracked file over a staged deletion does not overflow th
 }));
 
 test('codePart: a long minified line with many divisions scans in linear time', () => {
-    const line = 'a=b/c;'.repeat(40000); // 240 KB
-    const t0 = process.hrtime.bigint();
-    assert.equal(D.codePart(line, '.js'), line);
-    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
-    assert.ok(ms < 1000, `${ms} ms`);
+    // Growth, not an absolute time: 4x the input may take ~4x as long, never ~16x.
+    const best = (n) => {
+        const line = 'a=b/c;'.repeat(n);
+        let min = Infinity;
+        for (let k = 0; k < 3; k++) {
+            const t0 = process.hrtime.bigint();
+            assert.equal(D.codePart(line, '.js'), line);
+            min = Math.min(min, Number(process.hrtime.bigint() - t0));
+        }
+        return min;
+    };
+    best(5000); // warm up
+    const ratio = best(40000) / best(10000);
+    assert.ok(ratio < 9, `4x input took ${ratio.toFixed(1)}x as long`);
 });
+
+test('codePart: a regex after an arrow is code', () => {
+    const line = 'const handle = url => /^https?:\\/\\//.test(url) && LegacyUrlPolicy(url);';
+    assert.equal(D.codePart(line, '.js'), line);
+    assert.equal(D.codePart('const v = <div>OK</div>; // c', '.jsx').trim(), 'const v = <div>OK</div>;');
+});
+
+test('gather: a removed arrow returning a regex test is vanished', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/a.js': 'const handle = url => /^https?:\\/\\//.test(url) && LegacyUrlPolicy(url);\n',
+        'docs/design.md': 'URLs go through LegacyUrlPolicy.\n',
+    });
+    write(r, 'src/a.js', 'const handle = url => url;\n');
+    assert.ok('LegacyUrlPolicy' in gather(r).vanished);
+}));
+
+test('codePart: PostgreSQL dollar-quoted strings are code', () => {
+    assert.equal(D.codePart('SELECT $$/*$$, LegacySqlPolicy();', '.sql'), 'SELECT $$/*$$, LegacySqlPolicy();');
+    assert.equal(D.codePart("SELECT $fn$ -- x $fn$, Other(); -- note", '.sql').trim(), 'SELECT $fn$ -- x $fn$, Other();');
+    assert.equal(D.codePart('AS $body$', '.sql'), 'AS $body$');
+});
+
+test('gather: a removed call after a dollar-quoted /* is vanished', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'db/q.sql': 'SELECT $$/*$$, LegacySqlPolicy();\n',
+        'docs/design.md': 'Queries call LegacySqlPolicy.\n',
+    });
+    write(r, 'db/q.sql', 'SELECT $$/*$$;\n');
+    assert.ok('LegacySqlPolicy' in gather(r).vanished);
+}));
 
 // ---------------------------------------------------- the skill and its wiring
 

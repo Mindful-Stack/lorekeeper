@@ -297,6 +297,27 @@ git commit -m \"feat: add DeviceStatusDto\"
                 "(?s)^apply .*^decision ls --initiative GRA-12 --json$(?!.*^(?:initiative edit|decision require|comment add|epic create|apply) )"
                 "(?s)^apply .*^epic ls --initiative GRA-12 --json$(?!.*^(?:initiative edit|decision require|comment add|epic create|apply) )"]
   :log-rejects ["--brief " "^epic edit " "^epic create " "^initiative discovery " "^decision link " "^apply .*\"title\":\"Matching queue\"" "(?s)^apply .*^apply "]}
+ {:name "reeve-planning-initiative-default-template"
+  :requires ["reeve-fake"]
+  :allowed-tools ["Bash(reeve *)" "Write"]
+  :env {"REEVE_FAKE_TEMPLATES" "1"}
+  :prompt "Plan initiative GRA-14 in Reeve. Do not ask questions; the answers are given. Audience: programme coordinators. Problem: they cannot see why a mentee left. Outcome: every departure has a reason on record within a day. No open questions, no required decisions, no epics. Write the brief from these answers."
+  :workdir "."
+  :expects ["(?i)using the planning-initiative skill" "(?i)researched:" "(?i)(?:not yet written|nothing filled in)" "Scenario"]
+  :rejects ["docs/agent/specs"]
+  :log-expects ["^template ls --level initiative --json$"
+                "^initiative edit GRA-14 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"]
+  :log-rejects ["--template" "--no-template" "^(?:epic|initiative) create " "^template (?:create|edit|rm|default) "]}
+ {:name "reeve-planning-initiative-no-template"
+  :requires ["reeve-fake"]
+  :allowed-tools ["Bash(reeve *)" "Write"]
+  :prompt "Plan initiative GRA-12 in Reeve. Do not ask questions; the answers are given. Vision: every mentee has a mentor within one working day. It is for programme coordinators and mentees. Known: coordinators match by hand once a week today. No open questions, no required decisions, no epics. Write the brief from these answers."
+  :workdir "."
+  :expects ["(?i)using the planning-initiative skill" "(?i)researched:"]
+  :rejects ["docs/agent/specs" "(?i)not yet written"]
+  :log-expects ["^template ls --level initiative --json$"
+                "^initiative edit GRA-12 (?=.*--brief-file )(?=.*--version 3\\b).*--json$"]
+  :log-rejects ["--template" "--no-template" "^template (?:create|edit|rm|default) "]}
  {:name "reeve-refining-epic"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]

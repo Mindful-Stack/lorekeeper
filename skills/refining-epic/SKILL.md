@@ -65,7 +65,13 @@ single-quoted argument on one line, as the reference's Arguments section says.
    reference's *Findings* words (or "Findings: none"); they are advisory, so a failed findings read
    is said and the run goes on. Read the epic's comments too, `reeve comment ls --item <EPIC> --json`:
    the discussion is context for step 2, and a failed comment read is likewise said and the run
-   goes on. If any other read does not answer `ok`, stop the run: for
+   goes on. Read the planner's epic brief templates too, `reeve template ls --level epic --json`,
+   as *Brief templates* in the reference says: the one with `is_default` true is the **default
+   template**; a failed read, a `not_found` from an older planner included, or an empty list means
+   no default, said once, and the run goes on with Lorekeeper's own layout. A `value.brief` that is
+   exactly the text of one of those templates (compared trimmed) is **not yet written**: say so
+   ("The brief is the epic brief template <name> with nothing filled in: not yet written"), start
+   step 4 from an empty brief, and do not quote it as the brief's content. If any other read does not answer `ok`, stop the run: for
    `not_found` say "The planner has no epic <EPIC>." (or the item it names); for `unauthenticated` or `forbidden` say it and tell the user to run `reeve auth login`;
    otherwise show the code and message. In parallel, dispatch the **knowledge-reader** with the
    epic's title and "Prioritise domain context and architecture patterns.", and the **architect**
@@ -77,9 +83,12 @@ single-quoted argument on one line, as the reference's Arguments section says.
    Say what you looked up and what it answered in one line, `Researched: <topics and findings>`,
    or `Researched: nothing — no open question is answerable by research`.
 4. **Brief.** Start from the existing `value.brief`: keep what still holds, fold in the answers,
-   and show what changes; decisions already taken go under a *Decisions* heading, one line each
-   naming its record, as `<plugin-root>/skills/planning-initiative/reference/brief-template.md`
-   lays it out. Write it only on a yes for this brief (rule 1):
+   and show what changes. Lay it out by the default template's headings when step 1 found one (its
+   `body` is the layout: keep its headings and their order); with no default, as before
+   (the skill's own layout has none for an epic). Decisions already taken go under a *Decisions* heading (added
+   at the end when the template has none), one line each naming its record, as
+   `<plugin-root>/skills/planning-initiative/reference/brief-layout.md` lays it out. Never pass
+   `--template` or `--no-template`: the skill writes the brief itself. Write it only on a yes for this brief (rule 1):
    write the Markdown to a file with the Write tool, then
    `reeve epic edit <EPIC> --brief-file <brief file> --version <version> --json`; keep the new `value.version`.
 5. **Decisions.** Show the decisions step 1 found, worded by the reference; the open
@@ -163,6 +172,9 @@ single-quoted argument on one line, as the reference's Arguments section says.
      Before proposing a new epic or initiative (2 or 3), search for it
      (`reeve search <text> --json`, as the reference's *Search before creating* says): a hit that
      covers the story is its home by 1 or 2 instead; say which key.
+     A new epic's brief is laid out by the epic default template from step 1, and a new
+     initiative's by the initiative default template (`reeve template ls --level initiative --json`,
+     read once when the first is needed, the same fallbacks), a brief with no default as before.
      For 2 and 3, show the proposed title, brief (and horizon) and create them only on a
      confirmation for that story; in a session that cannot ask, only when the request names that
      create. Otherwise create nothing for it and leave it untriaged with the proposal:

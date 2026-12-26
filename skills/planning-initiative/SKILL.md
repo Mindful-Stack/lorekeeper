@@ -53,15 +53,24 @@ argument.
    findings to the user in the reference's *Findings* words (or "Findings: none"); they are
    advisory, so a failed findings read is said and the run goes on. Read the initiative's
    comments too, `reeve comment ls --item <KEY> --json`: the discussion is context for step 2,
-   and a failed comment read is likewise said and the run goes on. If any other read does not
+   and a failed comment read is likewise said and the run goes on. Read the planner's initiative
+   brief templates too, `reeve template ls --level initiative --json`, as *Brief templates* in the
+   reference says: the one with `is_default` true is the **default template**; a failed read, a
+   `not_found` from an older planner included, or an empty list means no default, said once, and
+   the run goes on with Lorekeeper's own layout. A `value.brief` that is exactly the text of one of
+   those templates (compared trimmed) is **not yet written**: say "The brief is the initiative
+   brief template <name> with nothing filled in: not yet written", start step 4 from an empty
+   brief, and do not quote it as the brief's content (the planner's `empty_brief` finding does not
+   report it). If any other read does not
    answer `ok`, stop the run: for `not_found` say "The planner has no initiative
    <KEY>."; for `unauthenticated` or `forbidden` say it and tell the user to run `reeve auth login`;
    otherwise show the code and message. In parallel, dispatch the **knowledge-reader** with the
    initiative's title and "Prioritise domain context and architecture patterns.", and the
    **architect** in `survey` mode on the repositories the brief or the user names.
-2. **Discovery conversation**, following `<plugin-root>/skills/planning-initiative/reference/brief-template.md`:
-   the outcome, who it is for, what is known (and what of it is a decision already taken), what is
-   open. When the initiative has no owner or no
+2. **Discovery conversation**, following the default template's headings when step 1 found one,
+   otherwise `<plugin-root>/skills/planning-initiative/reference/brief-layout.md`: the questions
+   each heading asks (the outcome, who it is for, what is known and what of it is a decision
+   already taken, what is open, for Lorekeeper's layout). When the initiative has no owner or no
    target month, ask for each one that is missing: who owns it (an email) and which month it
    targets (`YYYY-MM`). They come from the user (rule 4); an initiative may stay without either
    when the user says so. In a session that cannot ask, take them from the request, or leave them
@@ -72,7 +81,12 @@ argument.
    and what it answered in one line, `Researched: <topics and findings>`, or
    `Researched: nothing — no open question is answerable by research`.
 4. **Brief.** Start from the existing `value.brief`: keep what still holds, fold in the answers,
-   lay it out by the template, and show what changes. Write it only on a yes for this brief (rule
+   lay it out by the default template's headings when step 1 found one (its `body` is the
+   layout: keep its headings and their order, and add a *Decisions* heading at the end for
+   recorded decisions when it has none), otherwise by
+   `<plugin-root>/skills/planning-initiative/reference/brief-layout.md` as before, and show what
+   changes. Say which one you laid it out by. Never pass `--template` or `--no-template`: the
+   skill writes the brief itself. Write it only on a yes for this brief (rule
    1): write the Markdown to a file with the Write tool, as the reference's Arguments section says,
    then `reeve initiative edit <KEY> [--brief-file <brief file>] [--owner <email>] [--target-month <YYYY-MM>] --version <version> --json`,
    with `--owner` and `--target-month` only for a value step 2 gave (the user's answer is its

@@ -496,7 +496,7 @@ computed on every read, never stored, and they never block a move. Each element 
 
 | `finding` | Words | What the skills do |
 |---|---|---|
-| `empty_brief` | the brief is empty | write the brief (the skill's brief step) |
+| `empty_brief` | the brief is empty | write the brief (the skill's brief step). The planner does not send it for a brief that is a brief template's text; a skill treats that as not yet written too (*Brief templates*) |
 | `brief_cites_without_decision` (with `cites`, e.g. `["Jira", "decided"]`) | the brief cites <cites> but no required decision is on it | each cited choice is a triage candidate (`<plugin-root>/references/decision-triage.md`): record it and link the line to its record, or require a decision |
 | `discovery_complete_with_open_decision` (with `decision_id`, `title`) | discovery is complete but decision #<decision_id> <title> is open | show it; reopening discovery or settling the decision is the user's call |
 | `discovery_complete_without_stories` | discovery is complete but there are no stories | show it |
@@ -845,9 +845,9 @@ reference to it, nothing is checked against it, and editing or removing a templa
 brief. Templates have numeric ids, like decisions. Every member reads them; only an admin writes
 them.
 
-This is not the layout the planning skills write a brief by
-(`<plugin-root>/skills/planning-initiative/reference/brief-template.md`): that file is Lorekeeper's
-and says how a skill sets out a brief; a brief template is a text kept in the planner.
+A "brief template" is only this: a text kept in the planner. Lorekeeper's own layout for a brief,
+the one the skills fall back on, is a different thing and is called the brief layout
+(`<plugin-root>/skills/planning-initiative/reference/brief-layout.md`).
 
 **Which brief a create gets.** `reeve initiative create` and `reeve epic create` decide it by what
 the command passes:
@@ -866,16 +866,30 @@ answer carries the brief the item got (`value.brief`). A create retried with its
 between. `reeve apply` never applies a template: a plan's item without `brief` gets an empty brief,
 whatever the default (*Plans*).
 
-**What a skill does.** The planning skills write the brief themselves and create with
-`--brief-file` (one item) or through `reeve apply` (two or more), so a brief template, the default
-included, never reaches an item a skill creates. Keep it so: never leave the brief file out to get
-the default, and never add `--template` or `--no-template` to a create a skill runs. Use a template
-only when the user asks for one by name or asks for the planner's default: then run the create as
-*Other flags* writes it (`--template <template name>`, or with no brief flag for the default), and
-show `value.brief` as what the item starts from. An item made without a brief elsewhere (the web
-client, a person's own command) may hold a template's body with nothing filled in. The planner does
-not mark it: the item names no template, and the `empty_brief` finding (*Findings*) does not
-report a brief that holds a template's text.
+**What a skill does.** The planning skills (planning-initiative and refining-epic) still write the
+brief themselves and create with `--brief-file` (one item) or through `reeve apply` (two or more):
+the planner applies no template to an item a skill creates. They lay the brief out by the level's
+**default template** instead, so a team's own headings reach its items:
+
+- *With a default.* Read `reeve template ls --level initiative --json` (or `--level epic`) once per
+  run. The element with `is_default` true is the default; its `body` is the layout: the skill keeps
+  its headings and their order, fills them from the conversation, and says which template it laid
+  the brief out by. A *Decisions* heading is added at the end only when the body has none.
+- *With no default* (an empty list, no element with `is_default` true, a failed read, or `not_found`
+  from a planner older than 0.9.0) the skills behave as before and use their own layout,
+  `<plugin-root>/skills/planning-initiative/reference/brief-layout.md`. A failed read is said once,
+  and the run goes on.
+- *A brief that is a template's text.* An item made without a brief elsewhere (the web client, a
+  person's own command) may hold a template's body with nothing filled in. The planner does not
+  mark it: the item names no template, and the `empty_brief` finding (*Findings*) does not report a
+  brief that holds a template's text. A skill does: a `value.brief` that equals the text of any
+  template of the item's level, compared trimmed, is **not yet written**. The skill says so, starts
+  its brief step from an empty brief, and does not quote the template as what the item says.
+
+Never leave the brief file out to get the default, and never add `--template` or `--no-template` to
+a create a skill runs. Use a template by name only when the user asks for one by name or asks for
+the planner's default: then run the create as *Other flags* writes it (`--template <template name>`,
+or with no brief flag for the default), and show `value.brief` as what the item starts from.
 
 **Reading.** `reeve template ls --json` answers every template and
 `reeve template ls --level initiative|epic --json` one level's (*Commands*): each is

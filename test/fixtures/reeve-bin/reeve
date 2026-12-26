@@ -181,6 +181,9 @@ const pos = [];
 const f = {};
 for (let i = cmd.split(' ').length; i < words.length; i++) {
   const w = words[i];
+  // As clap: after a bare `--` every word is positional (how a negative number is passed); a single-dash word before it is a flag.
+  if (w === '--') { pos.push(...words.slice(i + 1)); break; }
+  if (/^-[^-]/.test(w) && cmd.startsWith('template ')) usage(`unexpected argument '${w}' found`);
   if (!w.startsWith('--')) { pos.push(w); continue; }
   const name = w.slice(2);
   // clap takes a flag once unless it repeats (`--criterion`, `--label`, `--verdict`): a second one is a usage error.
@@ -238,10 +241,12 @@ if (f.ends && !/^\d{4}-\d{2}-\d{2}$/.test(f.ends)) usage(`invalid value '${f.end
 if (cmd === 'story ls') for (const n of ['limit', 'offset']) if (f[n] !== undefined && (!/^\+?\d+$/.test(f[n]) || Number(f[n]) > 4294967295)) usage(`invalid value '${f[n]}' for '--${n} <${n.toUpperCase()}>'`);
 // Sprint and goal ids are integers, a confidence one of three words and a verdict `<goal id>=<met|partly_met|missed>[:<note>]`:
 // clap's to check, so a malformed one is a usage error (exit 1) and reaches nothing.
-if ((cmd.startsWith('goal ') && cmd !== 'goal add') || (cmd === 'sprint show' && pos.length) || (cmd.startsWith('template ') && pos.length)) if (!/^\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);
-// A template id is an i64 as clap parses it: 01 is 1, and one that does not fit is a usage error.
+if ((cmd.startsWith('goal ') && cmd !== 'goal add') || (cmd === 'sprint show' && pos.length)) if (!/^\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);
+// A template id is an i64 as clap parses it: 01 and +01 are 1, -1 is -1 (which clap takes as a value only after the
+// positional delimiter `--`), and one that does not fit in an i64 is a usage error.
 if (cmd.startsWith('template ') && pos.length) {
-  if (BigInt(pos[0]) > 9223372036854775807n) usage(`invalid value '${pos[0]}' for '<ID>': number too large to fit in target type`);
+  if (!/^[+-]?\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);
+  if (BigInt(pos[0]) > 9223372036854775807n || BigInt(pos[0]) < -9223372036854775808n) usage(`invalid value '${pos[0]}' for '<ID>': number ${BigInt(pos[0]) < 0n ? 'too small' : 'too large'} to fit in target type`);
   pos[0] = BigInt(pos[0]).toString();
 }
 // A brief template's level is initiative or epic, and a create takes its body inline or from a file: clap's to check.
@@ -937,7 +942,14 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     }
     const o = anyItem(pos[2]);
     if (o.key === x.key) error('validation', SELF_LINK);
-    ok(linksOf(x.key, withState((st) => { addLink(st, x.key, LINK_NAMES[pos[1]], o.key); return st; })));
+    // Test hook REEVE_FAKE_RACE_KIND=<KEY>=<kind>: another writer changes that story's kind after this command read its
+    // startup snapshot and before it reads the state it writes, as a second process could.
+    ok(linksOf(x.key, withState((st) => {
+      const [rk, rv] = (process.env.REEVE_FAKE_RACE_KIND || '=').split('=');
+      if (rk) (st.items ||= {})[rk] = { ...resolveRef(rk, null, st), kind: rv };
+      addLink(st, x.key, LINK_NAMES[pos[1]], o.key);
+      return st;
+    })));
   },
   // DELETE: the item link named as it was added (the reverse order names another item link), or the web link with
   // that URL in either spelling; removing what is not there changes nothing, and an item link from an item to itself

@@ -1544,24 +1544,21 @@ test('a template id is read as clap reads an i64: 01 is 1, and one out of range 
   const big = spawnSync(fake, ['template', 'rm', '9223372036854775808', '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log, ...ADMIN } });
   assert.equal(big.status, 1);
   assert.match(big.stderr, /number too large to fit in target type/);
+  // clap's i64: a plus sign, a negative id after the positional `--`, and both bounds
+  const refused = (id, ...more) => spawnSync(fake, ['template', 'show', ...more, id, '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } });
+  assert.equal(JSON.parse(refused('+01').stdout).code, 'not_found');
+  assert.equal(JSON.parse(spawnSync(fake, ['template', 'show', '--json', '--', '-1'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } }).stdout).code, 'not_found');
+  assert.match(refused('-1').stderr, /unexpected argument '-1' found/);
+  for (const [id, text] of [['9223372036854775808', /too large/], ['-9223372036854775809', /too small/]]) {
+    const r = spawnSync(fake, ['template', 'show', '--json', '--', id], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } });
+    assert.equal(r.status, 1, id);
+    assert.match(r.stderr, text, id);
+  }
+  assert.equal(JSON.parse(spawnSync(fake, ['template', 'show', '--json', '--', '-9223372036854775808'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } }).stdout).code, 'not_found');
 });
 test('a link receipt reads its targets from the state it was written under, not the startup snapshot', () => {
   const call = linkSession();
-  call(['story', 'edit', 'GRA-32', '--version', '1', '--kind', 'bug', '--json']);
-  assert.equal(call(['link', 'add', 'GRA-31', 'relates-to', 'GRA-32', '--json']).envelope.value[0].item.kind, 'bug');
-});
-test('a template id is read as clap reads an i64: 01 is 1, and one out of range is a usage error', () => {
-  const log = freshLog();
-  runIn(log, templateArgs('initiative', 'Scenario', 'body'), ADMIN);
-  assert.equal(runIn(log, ['template', 'show', '01', '--json']).envelope.value.id, 1);
-  assert.equal(runIn(log, ['template', 'rm', '01', '--json'], ADMIN).status, 0);
-  assert.deepEqual(runIn(log, ['template', 'ls', '--json']).envelope.value, [], 'removing 01 removed template 1');
-  const big = spawnSync(fake, ['template', 'rm', '9223372036854775808', '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log, ...ADMIN } });
-  assert.equal(big.status, 1);
-  assert.match(big.stderr, /number too large to fit in target type/);
-});
-test('a link receipt reads its targets from the state it was written under, not the startup snapshot', () => {
-  const call = linkSession();
-  call(['story', 'edit', 'GRA-32', '--version', '1', '--kind', 'bug', '--json']);
-  assert.equal(call(['link', 'add', 'GRA-31', 'relates-to', 'GRA-32', '--json']).envelope.value[0].item.kind, 'bug');
+  // another writer makes GRA-32 a bug after this command read its snapshot and before it reads the state it writes
+  const raced = spawnSync(fake, ['link', 'add', 'GRA-31', 'relates-to', 'GRA-32', '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: call.log, REEVE_FAKE_RACE_KIND: 'GRA-32=bug' } });
+  assert.equal(JSON.parse(raced.stdout).value[0].item.kind, 'bug');
 });

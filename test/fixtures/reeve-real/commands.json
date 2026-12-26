@@ -124,6 +124,13 @@
       "types": { "value.key": "string", "value.title": "string", "value.kind": "string", "value.epic": "string|null", "value.delivery": "string", "value.owner": "string|null", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number", "value.links[].type": "string", "value.links[].direction": "string", "value.links[].label": "string", "value.links[].item.key": "string", "value.links[].item.level": "string", "value.links[].item.title": "string", "value.web_links[].id": "number", "value.web_links[].title": "string", "value.web_links[].url": "string" }
     },
     {
+      "row": "`reeve story activity <KEY> [--limit <n>] --json` / `reeve epic activity <KEY> [--limit <n>] --json` / `reeve initiative activity <KEY> [--limit <n>] --json`",
+      "argv": ["story", "activity", "{{story.key}}", "--limit", "5", "--json"],
+      "alternates": [["epic", "activity", "{{epic.key}}", "--json"], ["initiative", "activity", "{{initiative.key}}", "--json"]],
+      "reads": ["value[].id", "value[].at", "value[].actor", "value[].via", "value[].entity_type", "value[].entity_key", "value[].action", "value[].payload"],
+      "types": { "value[].id": "number", "value[].at": "string", "value[].actor": "string", "value[].via": "string", "value[].entity_type": "string", "value[].entity_key": "string", "value[].action": "string", "value[].payload": "object" }
+    },
+    {
       "row": "`reeve story ls --epic <KEY> --json` / `reeve story ls --untriaged --json`",
       "argv": ["story", "ls", "--epic", "{{epic.key}}", "--json"],
       "alternates": [["story", "ls", "--untriaged", "--json"]],

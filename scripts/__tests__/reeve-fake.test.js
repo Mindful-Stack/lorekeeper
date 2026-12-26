@@ -896,6 +896,91 @@ test('blocked_by is owner-scoped: same-owner active blocker and a testing blocke
   runIn(log, ['story', 'mv', 'GRA-46', 'testing', '--json']);
   assert.deepEqual(blockedBy('GRA-45'), [], 'testing blocker');
 });
+test('story, epic and initiative activity answer the item\'s entries newest first and check --limit and the key', () => {
+  for (const [level, key] of [['story', 'GRA-31'], ['epic', 'GRA-20'], ['initiative', 'GRA-12']]) {
+    const rows = run([level, 'activity', key, '--json']).envelope.value;
+    assert.deepEqual(Object.keys(rows[0]), ['id', 'at', 'actor', 'via', 'entity_type', 'entity_key', 'action', 'payload']);
+    assert.ok(rows.every((e) => e.entity_type === level && e.entity_key === key && ['interactive', 'automation', 'system'].includes(e.via)), level);
+    assert.deepEqual(rows.map((e) => e.at), [...rows.map((e) => e.at)].sort().reverse(), 'newest first');
+    const all = run([level, 'activity', key, '--limit', '500', '--json']).envelope.value;
+    assert.deepEqual(Object.keys(all.find((e) => e.action === 'created').payload), level === 'story' ? ['title', 'kind'] : ['title']);
+    assert.deepEqual(run([level, 'activity', key, '--limit', '1', '--json']).envelope.value, rows.slice(0, 1), 'the limit keeps the newest row');
+    assert.equal(run([level, 'activity', key, '--limit', '500', '--json']).status, 0, '500 is the boundary');
+    assert.equal(run([level, 'activity', 'GRA-999', '--json']).envelope.code, 'not_found');
+    for (const v of ['0', '501', '1.0', '1e2', '0x10']) {
+      const bad = run([level, 'activity', 'GRA-999', '--limit', v, '--json']);
+      assert.deepEqual([bad.status, bad.envelope, bad.log], [1, null, ''], `${level} ${v}`);
+    }
+    const lower = run([level, 'activity', 'gra-31', '--json']);
+    assert.deepEqual([lower.status, lower.envelope, lower.log], [1, null, ''], 'a lowercase key is a usage error and is not logged');
+  }
+});
+test('story activity applies the default limit of 50 to a long history', () => {
+  assert.equal(run(['story', 'activity', 'GRA-31', '--json']).envelope.value.length, 50);
+  assert.equal(run(['story', 'activity', 'GRA-31', '--limit', '500', '--json']).envelope.value.length, 60);
+});
+test('activity is looked up at its own level, and a write appends to the history instead of rewriting it', () => {
+  const log = freshLog();
+  const go = (args) => runIn(log, args).envelope;
+  const epic = go(['epic', 'create', '--initiative', 'GRA-12', '--title', 'Billing', '--brief', 'b', '--idempotency-key', KEY, '--json']).value.key;
+  assert.equal(go(['story', 'activity', epic, '--json']).code, 'not_found', 'an epic is not a story');
+  assert.equal(go(['initiative', 'activity', epic, '--json']).code, 'not_found');
+  go(['epic', 'edit', epic, '--version', '1', '--title', 'Invoicing', '--json']);
+  const rows = go(['epic', 'activity', epic, '--json']).value;
+  assert.deepEqual(rows.map((e) => e.action), ['edited', 'created']);
+  assert.deepEqual(rows[0].payload, { fields: ['title'] });
+  assert.deepEqual(rows[1].payload, { title: 'Billing' }, 'the creation keeps its original title');
+  // A story whose external reference is the epic's key: the story level resolves it to the story, not the epic that holds the key.
+  const story = go(['story', 'create', '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:2', '--title', 'Migrated', '--kind', 'story', '--epic', epic, '--criterion', 'c', '--external-ref', epic, '--json']).value.key;
+  const hit = go(['story', 'activity', epic, '--json']).value;
+  assert.deepEqual([hit[0].entity_key, hit[0].entity_type, hit[0].action], [story, 'story', 'created']);
+  assert.deepEqual(hit[0].payload, { title: 'Migrated', kind: 'story', external_ref: epic });
+  assert.equal(go(['epic', 'activity', epic, '--json']).value[0].entity_key, epic);
+});
+test('activity entries carry the payloads Reeve logs for moves and blocks, and a plan create is logged once', () => {
+  const log = freshLog();
+  const go = (args) => runIn(log, args).envelope;
+  go(['story', 'mv', 'GRA-43', 'in-progress', '--json']);
+  go(['story', 'mv', 'GRA-43', 'done', '--resolution', 'dropped', '--json']);
+  go(['story', 'block', 'GRA-43', '--by', 'GRA-44', '--json']);
+  go(['story', 'unblock', 'GRA-43', '--by', 'GRA-44', '--json']);
+  const rows = go(['story', 'activity', 'GRA-43', '--limit', '4', '--json']).value;
+  assert.deepEqual(rows.map((e) => [e.action, e.payload]), [
+    ['unblocked', { blocker: 'GRA-44' }], ['blocked_by', { blocker: 'GRA-44' }],
+    ['moved', { from: 'in_progress', to: 'done', resolution: 'dropped' }], ['moved', { from: 'todo', to: 'in_progress', resolution: null, owner: 'dan@example.com' }]]);
+  go(['story', 'edit', 'GRA-31', '--version', '1', '--title', 'Renamed', '--epic', 'GRA-21', '--json']);
+  assert.deepEqual(go(['story', 'activity', 'GRA-31', '--limit', '1', '--json']).value[0].payload,
+    { fields: ['title', 'epic'], from: { epic: 'GRA-20' }, to: { epic: 'GRA-21' } }, 'a retitle and an epic change');
+  go(['story', 'edit', 'GRA-31', '--version', '2', '--title', 'Again', '--json']);
+  assert.deepEqual(go(['story', 'activity', 'GRA-31', '--limit', '1', '--json']).value[0].payload, { fields: ['title'] }, 'no from/to without an epic change');
+  const plan = path.join(__dirname, '..', '..', 'test', 'fixtures', 'reeve-bin', 'plan.json');
+  const applied = () => go(['apply', plan, '--json']).value.items;
+  const first = applied().find((x) => x.item === 'story' && x.created);
+  assert.ok(first, 'the plan creates a story');
+  assert.equal(applied().find((x) => x.key === first.key).created, false, 'a replay');
+  const feed = () => go(['story', 'activity', first.key, '--json']).value;
+  const once = feed();
+  assert.deepEqual(once.map((e) => e.action), ['item_link_added', 'blocked_by', 'created'], 'the plan\'s create, block and link');
+  assert.deepEqual(once[0].payload, { type: 'follows', from: first.key, to: once[1].payload.blocker });
+  assert.deepEqual(once[1].payload, { blocker: once[0].payload.to });
+  applied();
+  assert.deepEqual(feed(), once, 'the replay adds nothing');
+  // A web link, added by a plan or by link add, is one entry; removing it is another with the same fields.
+  go(['link', 'add', first.key, '--url', 'https://example.com/x', '--title', 'X', '--json']);
+  go(['link', 'rm', first.key, '--url', 'https://example.com/x', '--json']);
+  assert.deepEqual(feed().slice(0, 2).map((e) => [e.action, Object.keys(e.payload)]), [['web_link_removed', ['id', 'title', 'url']], ['web_link_added', ['id', 'title', 'url']]]);
+  go(['link', 'rm', first.key, 'follows', once[0].payload.to, '--json']);
+  assert.equal(feed()[0].action, 'item_link_removed');
+  // A rank is a field of its own: the edit persists it and names it.
+  const log2 = freshLog();
+  const edit = runIn(log2, ['story', 'edit', 'GRA-31', '--version', '1', '--rank', '17', '--json']).envelope;
+  assert.equal(edit.value.rank, 17);
+  assert.deepEqual(runIn(log2, ['story', 'activity', 'GRA-31', '--limit', '1', '--json']).envelope.value[0].payload, { fields: ['rank'] });
+  for (const v of ['garbage', '1.5', '2147483648', '-2147483649', '']) {
+    const bad = run(['story', 'edit', 'GRA-32', '--version', '1', '--rank', v, '--json']);
+    assert.deepEqual([bad.status, bad.envelope, bad.log], [1, null, ''], `rank ${v}`);
+  }
+});
 test('story show answers one story with its version, delivery, owner and criteria; an unknown key is not_found', () => {
   const r = run(['story', 'show', 'GRA-31', '--json']);
   assert.equal(r.status, 0);

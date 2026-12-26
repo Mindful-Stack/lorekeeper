@@ -175,7 +175,7 @@ test('story ls --untriaged lists any item with no epic that is not done, as the 
   assert.ok(!keys().includes('GRA-41'));
   assert.equal(call(['story', 'mv', 'GRA-46', 'done', '--resolution', 'dropped', '--json']).value.resolution, 'dropped');
   assert.ok(!keys().includes('GRA-46'), 'a done item is not untriaged');
-  assert.equal(call(['story', 'mv', 'GRA-47', 'done', '--json']).code, 'validation');
+  assert.deepEqual(call(['story', 'mv', 'GRA-47', 'done', '--json']).reasons, [{ reason: 'resolution_required' }]);
 });
 test('story ls filters by text, kind, initiative, urgency and openness, and sorts by relevance, as the planner does (kb/ADR-0021)', () => {
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
@@ -861,7 +861,7 @@ test('story context lists the screenshot on GRA-31; attachment get needs --dir, 
 
 function runIn(log, args, env = {}, input) {
   const r = spawnSync(fake, args, { encoding: 'utf8', input, env: { ...process.env, REEVE_FAKE_LOG: log, ...env } });
-  return { status: r.status, stdout: r.stdout, envelope: r.stdout.trim().startsWith('{') ? JSON.parse(r.stdout) : null };
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, envelope: r.stdout.trim().startsWith('{') ? JSON.parse(r.stdout) : null };
 }
 const freshLog = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
 
@@ -878,7 +878,10 @@ test('story mv done --resolution completed is refused from a state without activ
   const r = runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', 'completed', '--json']);
   assert.deepEqual([r.status, r.envelope], [2, refused], 'from todo');
   assert.equal(runIn(log, ['story', 'show', 'GRA-45', '--json']).envelope.value.delivery, 'todo', 'nothing moved');
-  runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', 'dropped', '--json']);
+  const drop = runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', 'dropped', '--json']);
+  assert.deepEqual([drop.status, drop.envelope.value.delivery, drop.envelope.value.resolution], [0, 'done', 'dropped'], 'the setup drop succeeds');
+  const persisted = runIn(log, ['story', 'show', 'GRA-45', '--json']).envelope.value;
+  assert.deepEqual([persisted.delivery, persisted.resolution], ['done', 'dropped'], 'and is persisted');
   const again = runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', 'completed', '--json']);
   assert.deepEqual([again.status, again.envelope], [2, refused], 'a dropped story does not become completed');
   for (const from of ['in-progress', 'in-review', 'testing']) {
@@ -911,6 +914,60 @@ test('story mv checks --version before the move rules, as the planner does', () 
   assert.deepEqual([refused.status, refused.envelope.reasons[0].reason], [2, 'completed_needs_active_origin'], 'the right version reaches the rule');
   const blocked = runIn(log, ['story', 'mv', 'GRA-43', 'in-progress', '--version', '99', '--json'], { REEVE_FAKE_BLOCKED: 'GRA-43' });
   assert.equal(blocked.envelope.code, 'conflict', 'before the blocked refusal too');
+});
+test('story mv to done without --resolution is refused resolution_required, as the planner does', () => {
+  const log = freshLog();
+  const refused = { outcome: 'refused', overridable: false, reasons: [{ reason: 'resolution_required' }] };
+  const r = runIn(log, ['story', 'mv', 'GRA-45', 'done', '--json']);
+  assert.deepEqual([r.status, r.envelope], [2, refused], 'from todo');
+  runIn(log, ['story', 'mv', 'GRA-43', 'in-progress', '--json']);
+  const active = runIn(log, ['story', 'mv', 'GRA-43', 'done', '--json']);
+  assert.deepEqual([active.status, active.envelope], [2, refused], 'from in progress');
+  assert.equal(runIn(log, ['story', 'show', 'GRA-45', '--json']).envelope.value.delivery, 'todo', 'nothing moved');
+});
+test('story mv --resolution takes completed or dropped only; anything else, empty too, is a usage error', () => {
+  const log = freshLog();
+  runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', 'dropped', '--json']);
+  for (const bad of ['', 'finished', 'Completed']) {
+    const r = runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', bad, '--json']);
+    assert.deepEqual([r.status, r.envelope], [1, null], JSON.stringify(bad));
+    assert.match(r.stderr, new RegExp(`invalid value '${bad}' for '--resolution <RESOLUTION>'`), JSON.stringify(bad));
+  }
+});
+test('story mv: two concurrent moves from one version, one wins and the other is a conflict', async () => {
+  const { spawn } = require('node:child_process');
+  const go = (log, args) => new Promise((resolve) => {
+    const c = spawn(fake, args, { env: { ...process.env, REEVE_FAKE_LOG: log } });
+    let out = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.on('close', (status) => resolve({ status, envelope: JSON.parse(out) }));
+  });
+  for (let i = 0; i < 5; i++) {
+    const log = freshLog();
+    const v = runIn(log, ['story', 'mv', 'GRA-43', 'in-progress', '--json']).envelope.value.version;
+    // Hold the state lock until both processes wait on it, so both read the same story before either writes.
+    const lock = `${log}.state.lock`;
+    fs.writeFileSync(lock, '');
+    const both = Promise.all(['dropped', 'completed'].map((res) => go(log, ['story', 'mv', 'GRA-43', 'done', '--resolution', res, '--version', String(v), '--json'])));
+    await new Promise((r) => setTimeout(r, 400));
+    fs.unlinkSync(lock);
+    const [a, b] = await both;
+    const wins = [a, b].filter((r) => r.status === 0);
+    assert.equal(wins.length, 1, `run ${i}: exactly one move wins, got ${JSON.stringify([a.envelope, b.envelope])}`);
+    const lost = [a, b].find((r) => r.status !== 0);
+    assert.deepEqual([lost.status, lost.envelope.code], [1, 'conflict'], `run ${i}`);
+    const shown = runIn(log, ['story', 'show', 'GRA-43', '--json']).envelope.value;
+    assert.deepEqual([shown.resolution, shown.version], [wins[0].envelope.value.resolution, wins[0].envelope.value.version], `run ${i}: the winner is what is stored`);
+  }
+});
+test('--external-ref is trimmed before it is compared: a padded repeat is a no-op, another reference is refused', () => {
+  const log = freshLog();
+  const padded = runIn(log, ['epic', 'edit', 'GRA-22', '--version', '1', '--external-ref', ' PRM-1 ', '--json']);
+  assert.deepEqual([padded.status, padded.envelope.value.external_ref], [0, 'PRM-1'], 'the padded repeat');
+  const other = runIn(log, ['epic', 'edit', 'GRA-22', '--version', String(padded.envelope.value.version), '--external-ref', 'PRM-2', '--json']);
+  assert.deepEqual([other.status, other.envelope.code, other.envelope.message], [1, 'validation', 'GRA-22 already has external reference PRM-1; it cannot be changed']);
+  const set = runIn(log, ['story', 'edit', 'GRA-45', '--version', '1', '--external-ref', '  PIB-77 ', '--json']);
+  assert.equal(set.envelope.value.external_ref, 'PIB-77', 'set trimmed on an item that has none');
 });
 test('blocked_by: a blocker in review owned by someone else refuses a start, with its delivery and owner', () => {
   const log = freshLog();

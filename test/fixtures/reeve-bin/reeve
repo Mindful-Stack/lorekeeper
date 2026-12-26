@@ -228,6 +228,7 @@ if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock')
     if (value !== undefined && !KEY_REF.test(value)) usage(`invalid value '${value}' for '${where}': invalid key: ${value}`);
   }
 }
+if (cmd === 'story mv' && f.resolution !== undefined && !['completed', 'dropped'].includes(f.resolution)) usage(`invalid value '${f.resolution}' for '--resolution <RESOLUTION>'\n  [possible values: completed, dropped]`);
 if (f.sort !== undefined && !['rank', 'relevance'].includes(f.sort)) usage(`invalid value '${f.sort}' for '--sort <SORT>'\n  [possible values: rank, relevance]`);
 if (f.version && !/^\d+$/.test(f.version)) usage(`invalid value '${f.version}' for '--version'`);
 if (f.due && !/^\d{4}-\d{2}-\d{2}$/.test(f.due)) usage(`invalid value '${f.due}' for '--due'`);
@@ -422,11 +423,14 @@ const itemsOf = () => state.items || {};
 const find = (table, key) => itemsOf()[key] || table[key]
   || Object.values({ ...table, ...itemsOf() }).find((x) => x.external_ref === key && (x.key in table || kindOf(x) === kindOf(Object.values(table)[0])))
   || error('not_found', `no item ${key}`);
-// --external-ref is set once: the same value again is a no-op, another value is refused.
+// --external-ref is set once, trimmed first as the planner's check_ref does (blank refused): the same value again is a
+// no-op, another value is refused.
 const refOf = (item) => {
   if (f['external-ref'] === undefined) return item.external_ref ?? null;
-  if (item.external_ref && item.external_ref !== f['external-ref']) error('validation', `${item.key} already has external reference ${item.external_ref}; it cannot be changed`);
-  return f['external-ref'];
+  const ref = f['external-ref'].trim();
+  if (!ref) error('validation', 'external_ref must not be blank');
+  if (item.external_ref && item.external_ref !== ref) error('validation', `${item.key} already has external reference ${item.external_ref}; it cannot be changed`);
+  return ref;
 };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
 const [p0] = pos;
@@ -943,24 +947,32 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     .map((s) => ({ story: s, readiness: readinessOf(s) })).filter((x) => !f.ready || (x.readiness.ready && x.story.delivery === 'todo')))),
   'story create': () => ok(mint((id) => story(`GRA-${id}`, f.title, { kind: f.kind || 'story', epic: f.epic || null, criteria: (f.criterion || []).map((text) => ({ text, done: false })), description: f.description || '', labels: f.label || [], owner: f.owner || null, external_ref: f['external-ref'] || null }), 'story')),
   'story mv': () => {
-    const s = find(stories, p0);
+    const { key } = find(stories, p0);
     const active = (d) => ['in_progress', 'in_review', 'testing'].includes(d);
     const to = pos[1].replace('-', '_'); // the CLI argument is kebab, the stored delivery snake_case like the planner's
-    // The planner checks the version first (handler/moves.rs: a conflict, exit 1), then the move rules.
-    if (f.version !== undefined && Number(f.version) !== s.version) error('conflict', `${s.key} is at version ${s.version}, not ${f.version}`, { current: s.version });
-    // A move to the story's current state is the planner's Moved::Unchanged: the story as it is, no version bump
-    // (done to done too, unless it names another resolution).
-    if (to === s.delivery && (to !== 'done' || !f.resolution || f.resolution === s.resolution)) ok(s);
-    // Only REEVE_FAKE_BLOCKED refuses: seeded stories are often not ready (untriaged), and scenarios start them.
-    if (process.env.REEVE_FAKE_BLOCKED === s.key && active(to) && !active(s.delivery))
-      emit({ outcome: 'refused', overridable: true, reasons: readinessOf(s).reasons }, 2);
-    if (to === 'done' && !['completed', 'dropped'].includes(f.resolution)) error('validation', 'moving to done needs --resolution completed or dropped');
-    // kb/ADR-0002 R4: completed only from active work (items.rs CompletedNeedsActiveOrigin). A delivery rule no override
-    // gets past, so `overridable: false`, as the CLI's `finish` writes it on every refusal.
-    if (to === 'done' && f.resolution === 'completed' && !active(s.delivery))
-      emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'completed_needs_active_origin' }] }, 2);
-    const owner = s.owner ?? (active(to) ? 'dan@example.com' : null); // the planner's rule; dan is auth status's email
-    ok(save({ ...(f.version ? bump(s) : { ...s, version: s.version + 1 }), delivery: to, resolution: to === 'done' ? f.resolution : null, owner }));
+    // Read, checked and written under one lock, so two moves from one version cannot both pass; the outcome is emitted
+    // after withState returns (ok() and error() exit the process, which would skip the save and leave the lock).
+    const r = withState((st) => {
+      const s = (st.items || {})[key] || stories[key];
+      // The planner checks the version first (handler/moves.rs: a conflict, exit 1), then the move rules.
+      if (f.version !== undefined && Number(f.version) !== s.version) return { code: 'conflict', message: `${s.key} is at version ${s.version}, not ${f.version}`, extra: { current: s.version } };
+      // A move to the story's current state is the planner's Moved::Unchanged: the story as it is, no version bump
+      // (done to done too, unless it names another resolution).
+      if (to === s.delivery && (to !== 'done' || !f.resolution || f.resolution === s.resolution)) return { value: s };
+      // Only REEVE_FAKE_BLOCKED refuses: seeded stories are often not ready (untriaged), and scenarios start them.
+      if (process.env.REEVE_FAKE_BLOCKED === s.key && active(to) && !active(s.delivery)) return { refused: { overridable: true, reasons: readinessOf(s).reasons } };
+      // items.rs: done needs a resolution (ResolutionRequired), and completed needs active work (kb/ADR-0002 R4,
+      // CompletedNeedsActiveOrigin). Delivery rules no override gets past, so `overridable: false`, as the CLI's `finish` writes it.
+      if (to === 'done' && !f.resolution) return { refused: { overridable: false, reasons: [{ reason: 'resolution_required' }] } };
+      if (to === 'done' && f.resolution === 'completed' && !active(s.delivery)) return { refused: { overridable: false, reasons: [{ reason: 'completed_needs_active_origin' }] } };
+      const owner = s.owner ?? (active(to) ? 'dan@example.com' : null); // the planner's rule; dan is auth status's email
+      const moved = { ...s, version: s.version + 1, delivery: to, resolution: to === 'done' ? f.resolution : null, owner };
+      (st.items ||= {})[key] = moved;
+      return { value: moved };
+    });
+    if (r.code) error(r.code, r.message, r.extra);
+    if (r.refused) emit({ outcome: 'refused', ...r.refused }, 2);
+    ok(r.value);
   },
   // Stories with a like title, most alike first: text 8 to 200 characters (several words are one text), --limit 1 to 10 (default 5), open ones and done ones.
   'story similar': () => {

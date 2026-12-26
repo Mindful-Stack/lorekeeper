@@ -315,9 +315,14 @@ check that a skill shows the reasons and stops that step. `decision link` never 
 in `story context` and `story mv` alike; `story mv` then refuses a start (exit 2, `overridable: true`)
 and every other story moves freely, except that `done --resolution completed` is refused (exit 2,
 `overridable: false`, reason `completed_needs_active_origin`) unless the story is in progress, in
-review or testing (kb/ADR-0002 R4). Dropped is allowed from any state, and a move to the state a
-story is already in answers it unchanged, without a version bump. A stale `--version` is a conflict
-(exit 1), checked before either refusal, as the planner does. `story mv` takes the CLI's kebab
+review or testing (kb/ADR-0002 R4), and `done` without `--resolution` is refused `resolution_required`
+the same way. `--resolution` takes `completed` or `dropped` only; any other value, empty too, is a
+usage error. Dropped is allowed from any state. A move to the state a story is already in answers it
+unchanged, without a version bump, with one exception: `done` naming a different resolution than the
+story has re-resolves it, under the same rules (a completed story may become dropped; a dropped one is
+refused completed). A stale `--version` is a conflict (exit 1), checked before every refusal, as the
+planner does; the move reads, checks and writes the story under one state lock, so of two moves from
+one version only one succeeds. `story mv` takes the CLI's kebab
 argument (`in-progress`) and
 stores snake_case `delivery` (`in_progress`) like the planner; a story with no owner gets the signed-in
 user as owner on entering an active state (in progress, in review, testing).

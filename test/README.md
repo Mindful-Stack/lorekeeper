@@ -313,7 +313,27 @@ check that a skill shows the reasons and stops that step. `decision link` never 
 
 `REEVE_FAKE_BLOCKED=<KEY>` makes `<KEY>` blocked by GRA-42, in review and owned by mia@example.com,
 in `story context` and `story mv` alike; `story mv` then refuses a start (exit 2, `overridable: true`)
-and every other story moves freely. `story mv` takes the CLI's kebab argument (`in-progress`) and
+and every other story moves freely, except that `done --resolution completed` is refused (exit 2,
+`overridable: false`, reason `completed_needs_active_origin`) unless the story is in progress, in
+review or testing (kb/ADR-0002 R4), and `done` without `--resolution` is refused `resolution_required`
+the same way. `--resolution` takes `completed` or `dropped` only; any other value, empty too, is a
+usage error. Dropped is allowed from any state. A move to the state a story is already in answers it
+unchanged, without a version bump, with one exception: `done` naming a different resolution than the
+story has re-resolves it, under the same rules (a completed story may become dropped; a dropped one is
+refused completed). A stale `--version` is a conflict (exit 1), checked before every refusal, as the
+planner does; the move reads, checks and writes the story under one state lock, so of two moves from
+one version that would each change the story only one succeeds (a successful move that answers the story
+unchanged does not bump its version; a stale `--version` is still a conflict). `REEVE_FAKE_BARRIER=<dir>` is for that test: each call marks
+`<dir>/<pid>.ready` after its first read of the state and waits for `<dir>/go`, so concurrent calls hold
+the same snapshot before any of them writes.
+
+`--external-ref` on a create or an edit, and `external_ref` in a plan, are checked as the planner's
+`check_item_ref` does: trimmed, 1 to 200 characters, key-shaped (`JPD-77`) and outside the `GRA-` key
+space, each a `validation` error otherwise. The trimmed value is what is stored and compared, so the
+same reference again with padding is a no-op. As in the planner, an edit checks it after sign-in and the
+version, a create only when the idempotency key makes a new item (a replay answers the first item), and a
+plan among each item's own rules, after its title. `story mv` takes the CLI's kebab
+argument (`in-progress`) and
 stores snake_case `delivery` (`in_progress`) like the planner; a story with no owner gets the signed-in
 user as owner on entering an active state (in progress, in review, testing).
 

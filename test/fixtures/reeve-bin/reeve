@@ -71,7 +71,13 @@ const argv = process.argv.slice(2);
 const log = process.env.REEVE_FAKE_LOG;
 // Logged only once the call passed validation, so a malformed call never satisfies a log expectation.
 // `apply` logs the plan it read after its argv, as compact JSON, so a scenario can see what the plan carried.
-let logged = () => argv.join(' ');
+// The global `--json` is logged last whatever its place on the command line, so a scenario's patterns see one spelling.
+// The calls that move or tick a story (the ones a scenario counts) are logged in one spelling whatever the order of their
+// words and flags: the command, its positionals, then --version, --resolution, --override, then --json.
+const canonicalArgv = () => (['story mv', 'story check', 'story uncheck'].includes(cmd)
+  ? [cmd, ...pos, ...['version', 'resolution', 'override'].flatMap((n) => (n in f ? [`--${n}`, f[n]] : [])), '--json'].join(' ')
+  : [...argv.filter((a) => a !== '--json'), '--json'].join(' '));
+let logged = canonicalArgv;
 const logCall = () => { if (log) fs.appendFileSync(log, logged().replace(/[\r\n\u2028\u2029\u0085]+/g, ' ') + '\n'); };
 
 // Per-run state next to the log: { next, creates: { <idempotency key>: <response value> } (an item create's under
@@ -120,6 +126,8 @@ const SPEC = {
   'story ls': { pos: 0, val: ['epic', 'owner', 'delivery', 'label', 'goal', 'text', 'kind', 'initiative', 'sort', 'promised', 'limit', 'offset'], bool: ['untriaged', 'ready', 'mine', 'urgent', 'open'] },
   'story create': { pos: 0, val: ['idempotency-key', 'title', 'kind', 'epic', 'description', 'description-file', 'owner', 'external-ref'], rep: ['criterion', 'label'], req: ['idempotency-key', 'title'] },
   'story mv': { pos: 2, val: ['version', 'resolution', 'override'] },
+  'story check': { pos: 2, variadic: true, val: ['version'] }, // <KEY> <N>... (GRA-577): positions are 1-based u32s
+  'story uncheck': { pos: 2, variadic: true, val: ['version'] },
   'story promise': PROMISE,
   'story block': { pos: 1, val: ['by'], req: ['by'] },
   'story unblock': { pos: 1, val: ['by'], req: ['by'] },
@@ -223,11 +231,15 @@ if (cmd === 'link add' || cmd === 'link rm') {
 // an external reference, `^[A-Z][A-Z0-9]*-[0-9]+$`. clap parses them, so anything else is a usage error and reaches
 // nothing.
 const KEY_REF = /^[A-Z][A-Z0-9]*-[0-9]+$/;
-if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock') {
-  for (const [value, where] of [[pos[0], '<KEY>'], [pos[2], '[OTHER]'], [f.by, '--by <BY>']]) {
+if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock' || cmd === 'story check' || cmd === 'story uncheck') {
+  const tickCmd = cmd === 'story check' || cmd === 'story uncheck'; // its pos[1..] are positions, checked below
+  for (const [value, where] of [[pos[0], '<KEY>'], [tickCmd ? undefined : pos[2], '[OTHER]'], [f.by, '--by <BY>']]) {
     if (value !== undefined && !KEY_REF.test(value)) usage(`invalid value '${value}' for '${where}': invalid key: ${value}`);
   }
 }
+// `story check|uncheck <KEY> <N>...`: each position is a u32 of at least 1 (clap's value_parser range), so a zero, a
+// non-number or a negative is a usage error and reaches nothing. A position named twice is the planner-side validation below.
+if (cmd === 'story check' || cmd === 'story uncheck') for (const n of pos.slice(1)) if (!/^\+?\d+$/.test(n) || Number(n) < 1 || Number(n) > 4294967295) usage(`invalid value '${n}' for '<POSITIONS>...': ${!/^\+?\d+$/.test(n) ? 'invalid digit found in string' : Number(n) < 1 ? '0 is not in 1..' : 'number too large to fit in target type'}`);
 if (f.sort !== undefined && !['rank', 'relevance'].includes(f.sort)) usage(`invalid value '${f.sort}' for '--sort <SORT>'\n  [possible values: rank, relevance]`);
 if (f.version && !/^\d+$/.test(f.version)) usage(`invalid value '${f.version}' for '--version'`);
 if (f.due && !/^\d{4}-\d{2}-\d{2}$/.test(f.due)) usage(`invalid value '${f.due}' for '--due'`);
@@ -352,7 +364,7 @@ if (cmd === 'apply') {
       return out;
     });
   }
-  logged = () => `${argv.join(' ')} ${JSON.stringify(plan)}`;
+  logged = () => `${canonicalArgv()} ${JSON.stringify(plan)}`;
 }
 if (f['idempotency-key'] !== undefined && !KEY_SHAPE.test(f['idempotency-key'])) error('validation', `--idempotency-key must look like <skill>:<KEY>:<run-id>:<n>, got ${f['idempotency-key']}`);
 
@@ -380,7 +392,7 @@ const decision8 = { ...decision7, id: 8, title: 'Match by postcode', closed: { a
 const HORIZONS = ['Now', 'Next', 'Later', "Won't do"];
 const NOT_ALLOWED = 'nobody@example.com';
 const stories = {
-  'GRA-31': story('GRA-31', 'Retry failed matches', { epic: 'GRA-20', criteria: [{ text: 'A failed match is retried up to three times', done: false }, { text: 'The third failure is reported to the coordinator', done: false }] }),
+  'GRA-31': story('GRA-31', 'Retry failed matches', { ...(process.env.REEVE_FAKE_QA === '1' ? { delivery: 'testing', owner: 'dan@example.com' } : {}), epic: 'GRA-20', criteria: [{ text: 'A failed match is retried up to three times', done: false }, { text: 'The third failure is reported to the coordinator', done: false }] }),
   'GRA-32': story('GRA-32', 'Show match history', { epic: 'GRA-20' }),
   // Marked urgent (kb/ADR-0017): its own mark is its urgent source, so `story ls --urgent` lists it.
   'GRA-40': story('GRA-40', 'Matching crashes when a mentor has no timezone', { urgent_mark: { at: NOW, by: 'dan@example.com', reason: 'mentors cannot be matched', expires_at: '2026-11-03T09:00:00Z', active: true, done: false }, urgent_sources: [{ key: 'GRA-40', item: 'story' }] }),
@@ -394,7 +406,8 @@ const stories = {
   'GRA-44': story('GRA-44', 'Invoice employers for programme fees'),
   'GRA-45': story('GRA-45', 'Coordinators match a mentee by hand in one click'),
   'GRA-46': story('GRA-46', 'Fax match summaries to coordinators'),
-  'GRA-47': story('GRA-47', 'Translate the mentee app into Spanish', { criteria: [{ text: 'The app shows Spanish when the phone is set to Spanish', done: false }] }),
+  // REEVE_FAKE_QA=1: GRA-47 and GRA-31 are merged and awaiting QA (testing, owned by the signed-in user), each with two criteria.
+  'GRA-47': story('GRA-47', 'Translate the mentee app into Spanish', { criteria: [{ text: 'The app shows Spanish when the phone is set to Spanish', done: false }, ...(process.env.REEVE_FAKE_QA === '1' ? [{ text: 'The language choice survives a restart', done: false }] : [])], ...(process.env.REEVE_FAKE_QA === '1' ? { delivery: 'testing', owner: 'dan@example.com' } : {}) }),
   ...(process.env.REEVE_FAKE_TRIAGE === '1' ? { 'GRA-48': story('GRA-48', 'Fax match summaries to the coordinators') } : {}),
   ...(process.env.REEVE_FAKE_COLLISION === '1' ? { 'GRA-49': story('GRA-49', 'Match mentors by legacy rules', { external_ref: 'OLD-1' }) } : {}),
 };
@@ -430,6 +443,32 @@ const refOf = (item) => {
 };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
 const [p0] = pos;
+// The version is compared and the write made under one state lock, so two calls that read the same version cannot both
+// win; the answer is emitted after the lock is released (emit exits).
+const tick = (done) => {
+  const s0 = storyNamed(p0);
+  const at = pos.slice(1).map(Number);
+  const outcome = withState((state) => {
+    const s = (state.items || {})[s0.key] || s0;
+    // An explicit --version is judged first (reeve#118): one that is not the story's is a conflict whatever the positions.
+    const want = f.version === undefined ? s.version : Number(f.version);
+    if (want !== s.version) return { err: ['conflict', 'the story changed since it was read', { current: s.version }] };
+    if (!s.criteria.length) return { err: ['validation', `${s.key} has no criteria`] };
+    const seen = new Set();
+    for (const n of at) {
+      if (n > s.criteria.length) return { err: ['validation', `criterion ${n} does not exist; ${s.key} has criteria 1 to ${s.criteria.length}`] };
+      if (seen.has(n)) return { err: ['validation', `criterion ${n} is named twice`] };
+      seen.add(n);
+    }
+    // Ticks that change nothing send no write: the answer is the story as it stands, its version unchanged.
+    if (s.criteria.every((c, i) => !seen.has(i + 1) || c.done === done)) return { value: s };
+    const next = { ...s, version: s.version + 1, criteria: s.criteria.map((c, i) => (seen.has(i + 1) ? { ...c, done } : c)) };
+    (state.items ||= {})[next.key] = next;
+    return { value: next };
+  });
+  if (outcome.err) error(...outcome.err);
+  ok(outcome.value);
+};
 // The one screenshot (AttachmentDto), on GRA-31.
 const SHOT_ID = '0193a6a2-7b1c-7d2e-9f00-000000000031';
 const attachmentsOf = (s) => (s.key === 'GRA-31'
@@ -952,6 +991,11 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const owner = s.owner ?? (active(to) ? 'dan@example.com' : null); // the planner's rule; dan is auth status's email
     ok(save({ ...(f.version ? bump(s) : { ...s, version: s.version + 1 }), delivery: to, resolution: to === 'done' ? f.resolution : null, owner }));
   },
+  // The CLI reads the story, then sends every criterion with only the named done flags changed (GRA-577); the edit
+  // carries --version, else the version it read. An explicit --version that is not the story's is a `conflict` first;
+  // then a position out of range or named twice, or a story with no criteria, is a `validation` error before any write.
+  'story check': () => tick(true),
+  'story uncheck': () => tick(false),
   // Stories with a like title, most alike first: text 8 to 200 characters (several words are one text), --limit 1 to 10 (default 5), open ones and done ones.
   'story similar': () => {
     const text = pos.join(' ');

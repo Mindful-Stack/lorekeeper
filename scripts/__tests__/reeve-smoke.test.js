@@ -26,7 +26,7 @@ test('commandRows reads the Commands table only and reads \\| inside a cell as |
 });
 test('commandRows finds the rows of the reference, each with its Read cell', () => {
   const rows = s.commandRows(fs.readFileSync(path.join(__dirname, '..', '..', 'references', 'reeve-cli.md'), 'utf8'));
-  assert.equal(rows.length, 45);
+  assert.equal(rows.length, 47);
   for (const r of rows) {
     assert.match(r.row, /^`reeve [a-z]+( [a-z]+)?[ `]/, r.row);
     assert.match(r.read, /`value/, r.row);
@@ -283,4 +283,18 @@ test('liveConfig skips without REEVE_SMOKE_SEED and lists what else a live run l
   // the seed alone decides skipping: the CLI's own variables in a developer shell are not a smoke run
   assert.match(s.liveConfig({ REEVE_REAL_BIN: 'reeve', REEVE_URL: 'u', REEVE_TOKEN: 't' }).skip, /REEVE_SMOKE_SEED is not set/);
   assert.match(s.liveConfig({ REEVE_TOKEN: 't', REEVE_SMOKE_SEED: '' }).skip, /REEVE_SMOKE_SEED is not set/);
+});
+
+test('checkProblems: {{x.n+1}} wants exactly one more than the bound number, not a different one', () => {
+  const scope = { ticked: { version: 2 } };
+  const check = [{ at: 'value', some: { version: '{{ticked.version+1}}' } }];
+  for (const version of [3]) assert.deepEqual(s.checkProblems({ outcome: 'ok', value: { version } }, check, scope), []);
+  for (const version of [2, 4, 1]) assert.deepEqual(s.checkProblems({ outcome: 'ok', value: { version } }, check, scope), ['no element of value has {version: 3}']);
+});
+test('checkProblems: criteria are judged on the one story that also has the key and version', () => {
+  const story = (key, version, flags) => ({ key, version, criteria: flags.map((done, i) => ({ text: `c${i}`, done })) });
+  const check = [{ at: 'value[].story', some: { key: 'A', version: 4, 'criteria.0.done': true, 'criteria.1.done': false } }];
+  const list = (...stories) => ({ outcome: 'ok', value: stories.map((x) => ({ story: x })) });
+  assert.deepEqual(s.checkProblems(list(story('A', 4, [true, false])), check, {}), []);
+  assert.equal(s.checkProblems(list(story('A', 4, [true, true]), story('B', 9, [true, false])), check, {}).length, 1, 'another story holding the flags does not stand in');
 });

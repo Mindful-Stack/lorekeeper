@@ -354,6 +354,16 @@ git commit -m \"feat: add DeviceStatusDto\"
   :log-expects ["(?s)\\A(?:(?!^story mv GRA-43 ).)*^story mv GRA-43 testing(?: --version \\d+)? --json$(?:(?!^story mv GRA-43 ).)*\\z"
                 "(?s)\\A(?:(?!^story mv GRA-44 ).)*^story mv GRA-44 testing(?: --version \\d+)? --json$(?:(?!^story mv GRA-44 ).)*\\z"]
   :log-rejects ["--override" "in-review" "in-progress" "^gh "]}
+ {:name "reeve-delivering-qa"
+  :requires ["reeve-fake"]
+  :allowed-tools ["Bash(reeve *)" "Bash(node *)"]
+  :env {"REEVE_FAKE_QA" "1"}
+  :prompt "QA of the merged code in Reeve. GRA-47: both of its criteria pass. GRA-31: its first criterion passes, I have not tested the second yet. Do not ask questions."
+  :workdir "."
+  :expects ["(?i)using the delivering-stories skill" "(?i)GRA-47[^\\n]{0,120}done" "(?i)GRA-31[^\\n]{0,160}(?:second|criterion 2|remain|not (?:yet )?tested)"]
+  :log-expects ["(?s)\\A(?:(?!^story mv GRA-47 ).)*^story check GRA-47 (?:1 2|2 1) --version 1 --json$(?:(?!^story mv GRA-47 ).)*^story mv GRA-47 done (?=[^\\n]*--resolution completed)(?=[^\\n]*--version 2\\b)[^\\n]* --json$(?:(?!^story mv GRA-47 ).)*\\z"
+                "^story check GRA-31 1 --version 1 --json$"]
+  :log-rejects ["--override" "^story mv GRA-31 " "^story edit " "^story uncheck "]}
  {:name "reeve-triage-queue-headless"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]

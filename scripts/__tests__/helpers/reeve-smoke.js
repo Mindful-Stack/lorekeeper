@@ -298,11 +298,15 @@ function valuesAt(root, spec) {
 // `{{named.<name>}}` is the key the same answer's `value.items[]` gives that plan name, so a check can tie an apply's
 // ends to the items it made: an answer whose ends are all consistently reversed fails, where levels alone pass it.
 const CHECK_KINDS = ['some', 'none', 'all'];
+// A whole-value placeholder may add a whole number to a numeric field: `{{ticked.version+1}}` is that version plus one.
 const boundValue = (v, scope) => {
-  const whole = /^\{\{([^}]+)\}\}$/.exec(v);
+  const whole = /^\{\{([^}+]+)(?:\+(\d+))?\}\}$/.exec(v);
   if (!whole) return bind([v], scope)[0];
-  bind([v], scope); // an unbound or non-scalar placeholder is refused as bind refuses it
-  return whole[1].split('.').reduce((o, k) => o[k], scope);
+  bind([`{{${whole[1]}}}`], scope); // an unbound or non-scalar placeholder is refused as bind refuses it
+  const found = whole[1].split('.').reduce((o, k) => o[k], scope);
+  if (whole[2] === undefined) return found;
+  if (typeof found !== 'number') throw new Error(`{{${whole[1]}+${whole[2]}}}: ${whole[1]} is not a number`);
+  return found + Number(whole[2]);
 };
 function checkProblems(env, checks, scope) {
   const problems = [];

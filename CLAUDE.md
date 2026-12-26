@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repo is
 
-Lorekeeper is a **Claude Code plugin** distributed via the Witan marketplace (`Mindful-Stack/witan`). It exposes the `/lore:*` slash commands, plus a SessionStart hook, several agents, and a set of skills that wire Claude into a separate "shared knowledge base" repo. The plugin itself is almost entirely markdown — commands, skills, and agents are markdown files that Claude reads as instructions. The only executable code is `hooks/load-standards-reminder.sh` and the scripts under `scripts/` (`init-detect.js`, `cultivate-detect.js`, `migrate-manifest.js`, `adr-lint.js` with its modules under `scripts/adr/`, and `reeve-detect.js`).
+Lorekeeper is a **Claude Code plugin** distributed via the Witan marketplace (`Mindful-Stack/witan`). It exposes the `/lore:*` slash commands, plus a SessionStart hook, several agents, and a set of skills that wire Claude into a separate "shared knowledge base" repo. The plugin itself is almost entirely markdown — commands, skills, and agents are markdown files that Claude reads as instructions. The only executable code is `hooks/load-standards-reminder.sh` and the scripts under `scripts/` (`init-detect.js`, `cultivate-detect.js`, `migrate-manifest.js`, `adr-lint.js` with its modules under `scripts/adr/`, `reeve-detect.js`, and `drift-check.js`).
 
 The knowledge base that the plugin reads is **not in this repo**. It lives at a separate path resolved at session start.
 
@@ -28,7 +28,7 @@ The runner executes `claude --print` from a workspace root, passing `--plugin-di
 node --test scripts/__tests__/*.test.js
 ```
 
-These cover the Node scripts (`init-detect.js`, `adr-lint.js` and its helpers, `reeve-detect.js`, the fake `reeve` under `test/fixtures/reeve-bin/`, and the real-planner smoke's helpers in `scripts/__tests__/helpers/reeve-smoke.js`, tested by `reeve-smoke.test.js`) and need Node 22 or later. Use the glob: Node 22+ no longer expands a bare directory argument. CI runs them on Node 22 and 24 (`.github/workflows/test.yml`). `reeve-real-server.test.js` checks that every row of `references/reeve-cli.md`'s *Commands* table has an entry in `test/fixtures/reeve-real/commands.json` and runs those entries against the fake; with `REEVE_SMOKE_SEED` set (the Reeve repository's `mise run skill-smoke`) it runs them against a real planner too (see `test/README.md`).
+These cover the Node scripts (`init-detect.js`, `adr-lint.js` and its helpers, `reeve-detect.js`, `drift-check.js`, the fake `reeve` under `test/fixtures/reeve-bin/`, and the real-planner smoke's helpers in `scripts/__tests__/helpers/reeve-smoke.js`, tested by `reeve-smoke.test.js`) and need Node 22 or later. Use the glob: Node 22+ no longer expands a bare directory argument. CI runs them on Node 22 and 24 (`.github/workflows/test.yml`). `reeve-real-server.test.js` checks that every row of `references/reeve-cli.md`'s *Commands* table has an entry in `test/fixtures/reeve-real/commands.json` and runs those entries against the fake; with `REEVE_SMOKE_SEED` set (the Reeve repository's `mise run skill-smoke`) it runs them against a real planner too (see `test/README.md`).
 
 ### Debug mode for the SessionStart hook
 
@@ -76,6 +76,8 @@ with its reverse links, which number is next. It never writes a catalogue, and n
 output back into the knowledge base.
 
 The second exception is `scripts/reeve-detect.js`: every skill that touches the Reeve planner must agree on whether it is present and signed in (kb/ADR-0005 R1: `reeve --version` reports `reeve-planner`, `reeve auth status --json` is ok), with a timeout so a hanging binary never hangs a session — one tested script instead of the same two checks written into five skills. It reads nothing from a knowledge base and writes nothing.
+
+The third exception is `scripts/drift-check.js`, the gatherer behind the manual `drift-check` skill (comments near changed code, prose naming removed symbols or paths, living docs, the PR body). It is Node, not Python, so the plugin keeps one runtime. Which folders are snapshots (the ADR homes, a knowledge base checked out inside the repo) comes from the manifest through `scripts/adr/homes.js`, the way `adr-lint` takes them; no folder name is hard-coded. It only reads the repository. Nothing runs it automatically: no hook row and no `/lore:review` step (`drift-check.test.js` checks both).
 
 ### Layer priority for knowledge
 

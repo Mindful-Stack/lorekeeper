@@ -523,6 +523,14 @@ Checks include: manifest parses + workspace pointer resolves + KB pointer resolv
 
 Exits non-zero if errors are found; surfaces each with a file:line reference and suggested fix.
 
+## Manual skills
+
+These run only when you ask for them. No hook, router row or `/lore:review` step starts them.
+
+| Skill | What it does |
+|-------|--------------|
+| `drift-check` | "Are the comments and docs still true?" on the current branch: comments near changed code, prose naming removed symbols or paths, living docs, the PR body. Gatherer: `node <plugin-root>/scripts/drift-check.js` |
+
 ## Skills (Auto-Invoked)
 
 These skills trigger automatically when relevant:

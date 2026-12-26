@@ -257,7 +257,7 @@ One exception: the comment that marks a duplicate, `Duplicate of <DUP>.` on item
 | `reeve link rm <KEY> follows\|duplicates\|relates-to <OTHER> --json` | `value[]`: `{type, direction, label, item: {key, level, title}}`, the item links the first item has left (empty when none); the item link is named as it was added (`relates-to`: either item first) |
 | `reeve link add <KEY> --url <url> --title <title> --json` | `value[]`: `{id, title, url}`, the item's web links after the add, oldest first |
 | `reeve link rm <KEY> --url <url> --json` | `value[]`: `{id, title, url}`, the web links the item has left (empty when none) |
-| `reeve template ls [--level initiative\|epic] --json` | `value[]`: `id`, `level` (initiative or epic), `name`, `body` (the Markdown text), `is_default` (true on at most one template of a level), `version`; the planner's brief templates, or one level's, initiative templates first and then by name; empty when there are none. No skill reads them yet (see *Brief templates*) |
+| `reeve template ls [--level initiative\|epic] --json` | `value[]`: `id`, `level` (initiative or epic), `name`, `body` (the Markdown text), `is_default` (true on at most one template of a level), `version`; the planner's brief templates, or one level's, initiative templates first and then by name; empty when there are none. planning-initiative and refining-epic read them to lay a brief out (see *Brief templates*) |
 | `reeve template show <id> --json` | `value`: one brief template, the same fields |
 
 `decision require` without `--due` writes `no decide-by date; the queue will flag it` to stderr,
@@ -868,23 +868,37 @@ whatever the default (*Plans*).
 
 **What a skill does.** The planning skills (planning-initiative and refining-epic) still write the
 brief themselves and create with `--brief-file` (one item) or through `reeve apply` (two or more):
-the planner applies no template to an item a skill creates. They lay the brief out by the level's
-**default template** instead, so a team's own headings reach its items:
+the planner applies no template to an item a skill creates. They lay the brief out by a template
+instead, so a team's own headings reach its items:
 
-- *With a default.* Read `reeve template ls --level initiative --json` (or `--level epic`) once per
-  run. The element with `is_default` true is the default; its `body` is the layout: the skill keeps
-  its headings and their order, fills them from the conversation, and says which template it laid
-  the brief out by. A *Decisions* heading is added at the end only when the body has none.
-- *With no default* (an empty list, no element with `is_default` true, a failed read, or `not_found`
-  from a planner older than 0.9.0) the skills behave as before and use their own layout,
-  `<plugin-root>/skills/planning-initiative/reference/brief-layout.md`. A failed read is said once,
-  and the run goes on.
+- *The layout*, in this order: the template the item's existing brief matched (below); else, for a
+  brief that is empty, the level's **default template**; else, with no default, the skill's own
+  layout, `<plugin-root>/skills/planning-initiative/reference/brief-layout.md`. Read
+  `reeve template ls --level initiative --json` (or `--level epic`) once per run. The element with
+  `is_default` true is the default; its `body` is the layout: the skill keeps its headings and
+  their order, fills them, and says which template it laid the brief out by.
+- *The discovery questions stay.* A template's headings add questions to the conversation and never
+  replace the skill's own (what is known, what of it is a decision already taken, what is open): the
+  research and decision triage steps work from those answers. What the template has no heading for
+  is appended: *Known knowns* and *Open questions*, and *Decisions* when a decision was recorded,
+  each only when there is such content and no heading of the template holds it. Nothing an existing
+  brief says is dropped. Triage reads the known facts under whichever heading holds them.
+- *With no default* (an empty list, no element with `is_default` true, a failed read, `not_found`
+  from a planner older than 0.9.0, or a usage error from a CLI older than 0.9.0: exit 1, no
+  envelope) the skills behave as before and use their own layout. A failed read is said once and
+  the run goes on. On the usage error, say once that the CLI needs updating (*Detection and the
+  binary*), and never retry or change the command.
 - *A brief that is a template's text.* An item made without a brief elsewhere (the web client, a
   person's own command) may hold a template's body with nothing filled in. The planner does not
   mark it: the item names no template, and the `empty_brief` finding (*Findings*) does not report a
   brief that holds a template's text. A skill does: a `value.brief` that equals the text of any
   template of the item's level, compared trimmed, is **not yet written**. The skill says so, starts
-  its brief step from an empty brief, and does not quote the template as what the item says.
+  its brief step from an empty brief, keeps the layout of the template that brief matched (the
+  default is only for a brief that is truly empty), and does not quote the template as what the
+  item says. The same goes for any brief it reads as context (a parent initiative's, other epics').
+- *New epics and initiatives* a skill proposes are laid out by the default of their level in the
+  same way (planning-initiative's epics step reads `--level epic`; refining-epic's triage reads
+  `--level initiative` when it first needs it).
 
 Never leave the brief file out to get the default, and never add `--template` or `--no-template` to
 a create a skill runs. Use a template by name only when the user asks for one by name or asks for

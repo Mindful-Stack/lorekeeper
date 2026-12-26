@@ -16,8 +16,10 @@ const fake = path.join(root, 'test', 'fixtures', 'reeve-bin', 'reeve');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 function call(args, env = {}) {
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-bt-')), 'log');
-  const r = spawnSync(fake, [...args, '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log, ...env } });
-  return { status: r.status, envelope: r.stdout.trim().startsWith('{') ? JSON.parse(r.stdout) : null };
+  const e = { ...process.env, REEVE_FAKE_LOG: log, ...env };
+  if (env.REEVE_FAKE_LOG === null) delete e.REEVE_FAKE_LOG;
+  const r = spawnSync(fake, [...args, '--json'], { encoding: 'utf8', env: e });
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, envelope: r.stdout.trim().startsWith('{') ? JSON.parse(r.stdout) : null, log: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '' };
 }
 
 test('REEVE_FAKE_TEMPLATES=1 seeds a default template at each level; unset, the planner has none', () => {
@@ -43,6 +45,27 @@ test('REEVE_FAKE_TEMPLATES=1 adds an initiative and an epic whose brief is a tem
   assert.deepEqual(call(['initiative', 'findings', 'GRA-14'], env).envelope.value, []);
 });
 
+test('REEVE_FAKE_TEMPLATES=1 seeds the templates with no REEVE_FAKE_LOG too', () => {
+  const r = call(['template', 'ls', '--level', 'epic'], { REEVE_FAKE_TEMPLATES: '1', REEVE_FAKE_LOG: null });
+  assert.deepEqual(r.envelope.value.map((t) => [t.name, t.is_default]), [['Outline', true]]);
+});
+test('REEVE_FAKE_OLD_CLI=1: a CLI older than 0.9.0 answers `template` with a usage error, exit 1, no envelope', () => {
+  const r = call(['template', 'ls', '--level', 'initiative'], { REEVE_FAKE_OLD_CLI: '1' });
+  assert.deepEqual([r.status, r.stdout], [1, '']);
+  assert.match(r.stderr, /unrecognized subcommand 'template'/);
+  assert.equal(call(['initiative', 'show', 'GRA-12'], { REEVE_FAKE_OLD_CLI: '1' }).status, 0, 'only `template` is missing');
+});
+test('an initiative or epic create/edit with --brief-file logs the brief as a second line, `brief-content <cmd> <JSON text>`', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-bt-'));
+  const file = path.join(dir, 'b.md');
+  fs.writeFileSync(file, '## Audience\n\nCoordinators.\n');
+  const edit = call(['initiative', 'edit', 'GRA-12', '--brief-file', file, '--version', '3']);
+  assert.deepEqual(edit.log.split('\n'), [`initiative edit GRA-12 --brief-file ${file} --version 3 --json`, 'brief-content initiative edit "## Audience\\n\\nCoordinators.\\n"', '']);
+  const create = call(['epic', 'create', '--title', 'T', '--brief-file', file, '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:1']);
+  assert.match(create.log, /^brief-content epic create "## Audience/m);
+  assert.doesNotMatch(call(['initiative', 'edit', 'GRA-12', '--owner', 'a@b.c', '--version', '3']).log, /brief-content/);
+});
+
 const PI = read('skills/planning-initiative/SKILL.md');
 const RE = read('skills/refining-epic/SKILL.md');
 const REF = read('references/reeve-cli.md');
@@ -59,6 +82,26 @@ test('the skills say what a default, no default and a template\'s own text mean'
     assert.match(text, /brief-layout\.md/, `${name}: Lorekeeper's own layout`);
   }
 });
+test('both skills keep the discovery questions beside a template, append what it has no heading for, and read the known facts under any heading', () => {
+  for (const [name, text] of [['planning-initiative', PI], ['refining-epic', RE]]) {
+    assert.match(text, /headings add questions and never replace these/, `${name}: step 2`);
+    assert.match(text, /append what the\s+template has no heading for/, `${name}: step 4`);
+    assert.match(text, /known\s+facts, under whichever heading holds them/, `${name}: triage`);
+    assert.match(text, /only\s+when there is such content and no heading/, `${name}: one wording for the appended headings`);
+    assert.match(text, /usage error/, `${name}: a CLI older than 0.9.0`);
+    assert.match(text, /never\s+retry or change that command/, `${name}: never fix the command`);
+    assert.match(text, /placeholder text is\s+never quoted as context/, `${name}: context briefs`);
+    assert.match(text, /template the existing brief matched/, `${name}: a non-default match keeps its layout`);
+  }
+});
+test('planning-initiative reads the epic templates before it lays new epics out', () => {
+  assert.ok(PI.includes('`reeve template ls --level epic --json`'));
+});
+test('the reference no longer says no skill reads the templates, and covers the old CLI', () => {
+  assert.doesNotMatch(REF, /No skill reads them yet/);
+  assert.match(REF, /usage error from a CLI older than 0\.9\.0/);
+  assert.match(REF, /template the item's existing brief matched|template the existing brief matched/);
+});
 test('"brief template" means the planner\'s template only: Lorekeeper\'s layout reference is brief-layout.md', () => {
   const dir = path.join(root, 'skills', 'planning-initiative', 'reference');
   assert.ok(fs.existsSync(path.join(dir, 'brief-layout.md')));
@@ -69,7 +112,7 @@ test('"brief template" means the planner\'s template only: Lorekeeper\'s layout 
       if (['.git', 'node_modules', '.worktrees', 'docs', 'brief-templates.test.js'].includes(e.name)) continue;
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else if (/\.(md|js|edn|json)$/.test(e.name) && read(path.relative(root, p)).includes('brief-template.md')) stale.push(path.relative(root, p));
+      else if (!/\.(png|jpe?g|gif|ico|pdf|zip|gz|woff2?)$/.test(e.name) && fs.readFileSync(p, 'utf8').includes('brief-template.md')) stale.push(path.relative(root, p));
     }
   };
   walk(root);

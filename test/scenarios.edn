@@ -301,13 +301,15 @@ git commit -m \"feat: add DeviceStatusDto\"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]
   :env {"REEVE_FAKE_TEMPLATES" "1"}
-  :prompt "Plan initiative GRA-14 in Reeve. Do not ask questions; the answers are given. Audience: programme coordinators. Problem: they cannot see why a mentee left. Outcome: every departure has a reason on record within a day. No open questions, no required decisions, no epics. Write the brief from these answers."
+  :prompt "Plan initiative GRA-14 in Reeve. Do not ask questions; the answers are given. Audience: programme coordinators. Problem: they cannot see why a mentee left. Outcome: every departure has a reason on record within a day. Nothing is known beyond that, nothing is open, there are no required decisions, and GRA-23 already covers the epics: create none. Write the brief from these answers."
   :workdir "."
   :expects ["(?i)using the planning-initiative skill" "(?i)researched:" "(?i)(?:not yet written|nothing filled in)" "Scenario"]
   :rejects ["docs/agent/specs"]
   :log-expects ["^template ls --level initiative --json$"
-                "^initiative edit GRA-14 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"]
-  :log-rejects ["--template" "--no-template" "^(?:epic|initiative) create " "^template (?:create|edit|rm|default) "]}
+                "^initiative edit GRA-14 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"
+                "^brief-content initiative edit \"(?s:.*)## Audience(?s:.*)## Problems(?s:.*)## Outcomes"]
+  :log-rejects ["--template" "--no-template" "^(?:epic|initiative) create " "^template (?:create|edit|rm|default) "
+                "^brief-content .*(?:## Vision|Known knowns)"]}
  {:name "reeve-planning-initiative-no-template"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]
@@ -316,8 +318,22 @@ git commit -m \"feat: add DeviceStatusDto\"
   :expects ["(?i)using the planning-initiative skill" "(?i)researched:"]
   :rejects ["docs/agent/specs" "(?i)not yet written"]
   :log-expects ["^template ls --level initiative --json$"
-                "^initiative edit GRA-12 (?=.*--brief-file )(?=.*--version 3\\b).*--json$"]
-  :log-rejects ["--template" "--no-template" "^template (?:create|edit|rm|default) "]}
+                "^initiative edit GRA-12 (?=.*--brief-file )(?=.*--version 3\\b).*--json$"
+                "^brief-content initiative edit \"(?s:.*)## Vision"]
+  :log-rejects ["--template" "--no-template" "^template (?:create|edit|rm|default) " "^brief-content .*## (?:Audience|Problems|Outcomes)"]}
+ {:name "reeve-refining-epic-default-template"
+  :requires ["reeve-fake"]
+  :allowed-tools ["Bash(reeve *)" "Write"]
+  :env {"REEVE_FAKE_TEMPLATES" "1"}
+  :prompt "Refine epic GRA-23 in Reeve. Do not ask questions; the answers are given. Done looks like: a coordinator gets a weekly digest of why mentees left. Boundary: no change to mentor profiles. Nothing is known beyond that, nothing is open, no required decisions. Update the epic's brief with these answers. Leave the untriaged stories untriaged and create no stories. I confirm every write to the planner. Discovery is not complete yet."
+  :workdir "."
+  :expects ["(?i)using the refining-epic skill" "(?i)run id:? *`?[0-9a-f]{8}" "(?i)(?:not yet written|nothing filled in)" "Outline"]
+  :rejects ["(?im)^\\W*Stopped"]
+  :log-expects ["^template ls --level epic --json$"
+                "^epic edit GRA-23 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"
+                "^brief-content epic edit \"(?s:.*)## Done looks like(?s:.*)## Boundaries"]
+  :log-rejects ["--template" "--no-template" "^template (?:create|edit|rm|default) " "^(?:story|epic|initiative) create " "^story edit "
+                "^brief-content .*(?:## Vision|Known knowns)"]}
  {:name "reeve-refining-epic"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]

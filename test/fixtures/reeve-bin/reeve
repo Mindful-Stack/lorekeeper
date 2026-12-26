@@ -74,7 +74,15 @@ const log = process.env.REEVE_FAKE_LOG;
 // Logged only once the call passed validation, so a malformed call never satisfies a log expectation.
 // `apply` logs the plan it read after its argv, as compact JSON, so a scenario can see what the plan carried.
 let logged = () => argv.join(' ');
-const logCall = () => { if (log) fs.appendFileSync(log, logged().replace(/[\r\n\u2028\u2029\u0085]+/g, ' ') + '\n'); };
+// An initiative or epic create/edit that passes `--brief-file` logs a second line, `brief-content <cmd> <JSON text>`, so a
+// scenario can see which headings the brief was laid out by (GRA-916). It starts with no command word, so no
+// `^<cmd> ` expectation or rejection sees it.
+let briefLine = null;
+const logCall = () => {
+  if (!log) return;
+  const flat = (t) => t.replace(/[\r\n\u2028\u2029\u0085]+/g, ' ');
+  fs.appendFileSync(log, flat(logged()) + '\n' + (briefLine ? flat(briefLine) + '\n' : ''));
+};
 
 // Per-run state next to the log: { next, creates: { <idempotency key>: <response value> } (an item create's under
 // `<level> <idempotency key>`, `createKey`),
@@ -86,8 +94,9 @@ const SEED_TEMPLATES = [
   { id: 2, level: 'initiative', name: 'Bet', body: '## Bet\n\nWhat we think is true.\n\n## Evidence\n\nWhy.\n', is_default: false, version: 1 },
   { id: 3, level: 'epic', name: 'Outline', body: '## Done looks like\n\nWhat a user can do.\n\n## Boundaries\n\nWhat is out.\n', is_default: true, version: 1 },
 ];
+const freshState = () => ({ next: 100, creates: {}, ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { templates: JSON.parse(JSON.stringify(SEED_TEMPLATES)), next_template: SEED_TEMPLATES.length } : {}) });
 function withState(fn) {
-  if (!log) return fn({ next: 100, creates: {} }); // no log, no run: nothing to replay
+  if (!log) return fn(freshState()); // no log, no run: nothing to replay
   const file = `${log}.state`;
   const lock = `${file}.lock`;
   for (let tries = 0; ; tries++) {
@@ -98,7 +107,7 @@ function withState(fn) {
   }
   try {
     let state;
-    try { state = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { state = { next: 100, creates: {}, ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { templates: SEED_TEMPLATES, next_template: SEED_TEMPLATES.length } : {}) }; }
+    try { state = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { state = freshState(); }
     const result = fn(state);
     fs.writeFileSync(file, JSON.stringify(state));
     return result;
@@ -117,6 +126,8 @@ if (!argv.includes('--json')) error('validation', 'the fake planner answers --js
 // `--json` is a global flag taken once (crates/reeve/src/lib.rs): check it before it is filtered out of the words.
 if (argv.filter((a) => a === '--json').length > 1) usage("the argument '--json' cannot be used multiple times");
 const words = argv.filter((a) => a !== '--json');
+// REEVE_FAKE_OLD_CLI=1: a CLI older than 0.9.0 has no `template` command: clap's usage error, no envelope, exit 1 (GRA-916).
+if (process.env.REEVE_FAKE_OLD_CLI === '1' && words[0] === 'template') usage(`unrecognized subcommand 'template'`);
 
 const DISCOVERY = { pos: 1, val: ['version'], bool: ['complete', 'reopen'], req: ['version'] };
 const PROMISE = { pos: 1, val: ['on', 'to'], bool: ['clear'] };
@@ -270,6 +281,7 @@ const readText = (file) => {
   try { return fs.readFileSync(file === '-' ? 0 : file, 'utf8'); } catch (e) { return error('internal', `reading ${file}: ${e.message}`); }
 };
 for (const name of ['brief', 'description', 'body']) if (f[`${name}-file`] !== undefined) f[name] = readText(f[`${name}-file`]);
+if (/^(?:initiative|epic) (?:create|edit)$/.test(cmd) && f['brief-file'] !== undefined) briefLine = `brief-content ${cmd} ${JSON.stringify(f.brief)}`;
 // The CLI parses the plan into the wire type before sending it (crates/reeve-protocol/src/plan.rs, serde over YAML),
 // so what does not fit is its own `internal` error and is never sent. Per field: 'string' is required, 'string?' may
 // be left out or null, 'strings' is a list of strings (an empty list when left out, never null), 'date?' an optional

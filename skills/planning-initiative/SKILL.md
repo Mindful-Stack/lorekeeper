@@ -55,22 +55,28 @@ argument.
    comments too, `reeve comment ls --item <KEY> --json`: the discussion is context for step 2,
    and a failed comment read is likewise said and the run goes on. Read the planner's initiative
    brief templates too, `reeve template ls --level initiative --json`, as *Brief templates* in the
-   reference says: the one with `is_default` true is the **default template**; a failed read, a
-   `not_found` from an older planner included, or an empty list means no default, said once, and
-   the run goes on with Lorekeeper's own layout. A `value.brief` that is exactly the text of one of
-   those templates (compared trimmed) is **not yet written**: say "The brief is the initiative
-   brief template <name> with nothing filled in: not yet written", start step 4 from an empty
-   brief, and do not quote it as the brief's content (the planner's `empty_brief` finding does not
-   report it). If any other read does not
+   reference says: the one with `is_default` true is the **default template**. There is **no
+   default** when the list is empty or has none marked, when the read fails, and on a planner older
+   than 0.9.0 (`not_found`); a CLI older than 0.9.0 answers `template` with a usage error (exit 1,
+   no envelope): say once that the CLI needs updating, never retry or change that command, and go on
+   with no default. Say a failed read once; the run goes on with Lorekeeper's own layout. A
+   `value.brief` that is exactly the text of one of the templates (compared trimmed) is **not yet
+   written**: say "The brief is the initiative brief template <name> with nothing filled in: not
+   yet written", start step 4 from an empty brief laid out by that template (the one it matched,
+   default or not), and do not quote it as the brief's content (the planner's `empty_brief`
+   finding does not report it). Apply the same check to every brief you read as context (the
+   epics' briefs from `epic ls`): one that is a template's text is not yet written, and its
+   placeholder text is never quoted as context. If any other read does not
    answer `ok`, stop the run: for `not_found` say "The planner has no initiative
    <KEY>."; for `unauthenticated` or `forbidden` say it and tell the user to run `reeve auth login`;
    otherwise show the code and message. In parallel, dispatch the **knowledge-reader** with the
    initiative's title and "Prioritise domain context and architecture patterns.", and the
    **architect** in `survey` mode on the repositories the brief or the user names.
-2. **Discovery conversation**, following the default template's headings when step 1 found one,
-   otherwise `<plugin-root>/skills/planning-initiative/reference/brief-layout.md`: the questions
-   each heading asks (the outcome, who it is for, what is known and what of it is a decision
-   already taken, what is open, for Lorekeeper's layout). When the initiative has no owner or no
+2. **Discovery conversation.** Always ask the discovery questions: the outcome, who it is for,
+   what is known, what of it is a decision already taken, and what is open. When the layout (step
+   4) is a template's, also ask what each of its headings asks, in the same conversation; the
+   headings add questions and never replace these, because step 3 (research) and step 6 (decision
+   triage) work from the known and open answers. When the initiative has no owner or no
    target month, ask for each one that is missing: who owns it (an email) and which month it
    targets (`YYYY-MM`). They come from the user (rule 4); an initiative may stay without either
    when the user says so. In a session that cannot ask, take them from the request, or leave them
@@ -81,12 +87,14 @@ argument.
    and what it answered in one line, `Researched: <topics and findings>`, or
    `Researched: nothing — no open question is answerable by research`.
 4. **Brief.** Start from the existing `value.brief`: keep what still holds, fold in the answers,
-   lay it out by the default template's headings when step 1 found one (its `body` is the
-   layout: keep its headings and their order, and add a *Decisions* heading at the end for
-   recorded decisions when it has none), otherwise by
-   `<plugin-root>/skills/planning-initiative/reference/brief-layout.md` as before, and show what
-   changes. Say which one you laid it out by. Never pass `--template` or `--no-template`: the
-   skill writes the brief itself. Write it only on a yes for this brief (rule
+   and show what changes. The layout is, in this order: the template the existing brief matched
+   (step 1); else, for a brief that is empty, the default template; else, with no default,
+   `<plugin-root>/skills/planning-initiative/reference/brief-layout.md`, as before. A template's
+   `body` is the layout: keep its headings and their order, fill them, and then append what the
+   template has no heading for: *Known knowns* and *Open questions* (the answers from step 2) and,
+   when a decision was recorded, *Decisions*, each only when there is such content and no heading
+   of the template holds it; nothing an existing brief says is dropped. Say which layout you used.
+   Never pass `--template` or `--no-template`: the skill writes the brief itself. Write it only on a yes for this brief (rule
    1): write the Markdown to a file with the Write tool, as the reference's Arguments section says,
    then `reeve initiative edit <KEY> [--brief-file <brief file>] [--owner <email>] [--target-month <YYYY-MM>] --version <version> --json`,
    with `--owner` and `--target-month` only for a value step 2 gave (the user's answer is its
@@ -99,7 +107,7 @@ argument.
    id). Steps 6 and 7 create only the ones that are not covered. A re-run on an initiative that
    already has them creates nothing unless the user asks for something new.
 6. **Decisions.** Triage by `<plugin-root>/references/decision-triage.md` (read it now): the
-   open questions from step 2, the Known knowns that are choices rather than facts, each choice
+   open questions from step 2, the known facts, under whichever heading holds them, that are choices rather than facts, each choice
    behind a `brief_cites_without_decision` finding from step 1, and every
    finding of the architect's survey from step 1 (it finds the decisions already taken without a
    record; use its output here). Show each candidate with its source and proposed outcome (a kind
@@ -139,7 +147,10 @@ argument.
    those step 5 found covered. Before proposing a new one, search for it
    (`reeve search <text> --json`, as the reference's *Search before creating* says): an epic
    elsewhere, even under another initiative, may already cover it; say which key and reuse it
-   rather than duplicate it. Show them, and write the ones confirmed as rule 1 says (epics and
+   rather than duplicate it. Read `reeve template ls --level epic --json` once, with the same
+   no-default cases as step 1, and lay each new epic's brief out by the epic default template when
+   there is one (its headings, in order; the epic's one-paragraph content under them), else as a
+   paragraph as before. Show them, and write the ones confirmed as rule 1 says (epics and
    briefs the request names are confirmed by it). Two or more go into ONE plan, as the
    reference's *Plans* section says: plan epics
    `{"name": "<name>", "title": "<title>", "initiative": "<KEY>", "brief": "<md>"}`, written as

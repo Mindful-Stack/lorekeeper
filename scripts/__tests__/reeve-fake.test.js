@@ -1562,3 +1562,60 @@ test('a link receipt reads its targets from the state it was written under, not 
   const raced = spawnSync(fake, ['link', 'add', 'GRA-31', 'relates-to', 'GRA-32', '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: call.log, REEVE_FAKE_RACE_KIND: 'GRA-32=bug' } });
   assert.equal(JSON.parse(raced.stdout).value[0].item.kind, 'bug');
 });
+
+// reeve#123 (GRA-917): `initiative edit` and `epic edit` take --template, which fills a blank brief and nothing else.
+const editArgs = (item, key, version, ...extra) => [item, 'edit', key, '--version', String(version), ...extra, '--json'];
+test('an edit with --template fills a blank brief from the level template it names, trimmed and whatever its case, beside other edits', () => {
+  const log = freshLog();
+  const call = (args, env = {}) => runIn(log, args, env);
+  call(templateArgs('initiative', 'Scenario', '## Scenario\n'), ADMIN);
+  call(templateArgs('epic', 'Outline', '## Outline\n'), ADMIN);
+  const initiative = call(createArgs('initiative', 1, '--no-template')).envelope.value;
+  const epic = call(createArgs('epic', 2, '--no-template')).envelope.value;
+  const filled = call(editArgs('initiative', initiative.key, initiative.version, '--template', '  SCENARIO ', '--title', 'Renamed'));
+  assert.equal(filled.status, 0, filled.stdout);
+  assert.deepEqual([filled.envelope.outcome, filled.envelope.value.brief, filled.envelope.value.title, filled.envelope.value.version], ['ok', '## Scenario\n', 'Renamed', initiative.version + 1]);
+  const epicFilled = call(editArgs('epic', epic.key, epic.version, '--template', 'outline', '--initiative', initiative.key));
+  assert.deepEqual([epicFilled.status, epicFilled.envelope.value.brief, epicFilled.envelope.value.initiative], [0, '## Outline\n', initiative.key]);
+  assert.equal(call(['epic', 'show', epic.key, '--json']).envelope.value.brief, '## Outline\n', 'the brief is written');
+  assert.ok(fs.readFileSync(log, 'utf8').includes(`epic edit ${epic.key} --version ${epic.version} --template outline`), 'the edit is logged');
+});
+test('an edit with --template refuses a brief that is not blank and a name the level has no template for: validation, exit 1, nothing written', () => {
+  const log = freshLog();
+  const call = (args, env = {}) => runIn(log, args, env);
+  call(templateArgs('initiative', 'Scenario', '## Scenario\n'), ADMIN);
+  const notBlank = call(editArgs('initiative', 'GRA-12', 3, '--template', 'Scenario', '--title', 'Renamed'));
+  assert.deepEqual([notBlank.status, notBlank.envelope], [1, { outcome: 'error', code: 'validation', message: 'the brief of GRA-12 is not blank: a template only fills a blank brief; edit the brief itself, or empty it first' }]);
+  const shown = call(['initiative', 'show', 'GRA-12', '--json']).envelope.value;
+  assert.deepEqual([shown.brief, shown.title, shown.version], ['Mentees wait too long for a mentor.', 'Faster mentor matching', 3], 'nothing written');
+  const stale = call(editArgs('epic', 'GRA-20', 1, '--template', 'Outline'));
+  assert.deepEqual([stale.status, stale.envelope.code, stale.envelope.message], [1, 'validation', 'the brief of GRA-20 is not blank: a template only fills a blank brief; edit the brief itself, or empty it first'], 'the brief is checked before the version');
+  const epic = call(createArgs('epic', 1, '--no-template')).envelope.value;
+  const unknown = call(editArgs('epic', epic.key, epic.version, '--template', '  Scenario '));
+  assert.deepEqual([unknown.status, unknown.envelope], [1, { outcome: 'error', code: 'validation', message: 'no epic brief template is named "Scenario": `reeve template ls --level epic` lists them' }], "the initiative level's template is not the epic's");
+  assert.deepEqual([call(['epic', 'show', epic.key, '--json']).envelope.value.brief, call(['epic', 'show', epic.key, '--json']).envelope.value.version], ['', epic.version]);
+});
+test('an edit with --template beside --brief or --brief-file is a usage error, before anything is sent', () => {
+  const log = freshLog();
+  for (const item of ['initiative', 'epic']) {
+    for (const [extra, text] of [[['--brief', 'Mine'], /'--brief' cannot be used with '--template'/], [['--brief', ''], /'--brief' cannot be used with '--template'/], [['--brief-file', '-'], /'--brief-file' cannot be used with '--template'/]]) {
+      const r = spawnSync(fake, editArgs(item, item === 'epic' ? 'GRA-20' : 'GRA-12', 1, '--template', 'Scenario', ...extra), { encoding: 'utf8', input: '', env: { ...process.env, REEVE_FAKE_LOG: log } });
+      assert.deepEqual([r.status, r.stdout], [1, ''], `${item} ${extra.join(' ')}`);
+      assert.match(r.stderr, text);
+    }
+    const story = spawnSync(fake, ['story', 'edit', 'GRA-31', '--version', '1', '--template', 'Scenario', '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } });
+    assert.deepEqual([story.status, story.stdout], [1, '']);
+    assert.match(story.stderr, /unexpected argument '--template'/);
+  }
+  assert.equal(fs.existsSync(log), false, 'none of them reached the planner');
+});
+test('an edit with --template reads the brief it checks from the state it writes under, not the startup snapshot', () => {
+  const log = freshLog();
+  runIn(log, templateArgs('epic', 'Outline', '## Outline\n'), ADMIN);
+  const epic = runIn(log, createArgs('epic', 1, '--no-template')).envelope.value;
+  // another writer fills the brief after this command read its snapshot and before it reads the state it writes
+  const raced = runIn(log, editArgs('epic', epic.key, epic.version, '--template', 'Outline'), { REEVE_FAKE_RACE_BRIEF: `${epic.key}=Written meanwhile.` });
+  assert.deepEqual([raced.status, raced.envelope.code], [1, 'validation']);
+  assert.match(raced.envelope.message, /is not blank/);
+  assert.equal(runIn(log, ['epic', 'show', epic.key, '--json']).envelope.value.brief, 'Written meanwhile.');
+});

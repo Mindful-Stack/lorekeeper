@@ -62,7 +62,10 @@
 // chore, story); an initiative or an epic, null. `template edit` with none of --name, --body and --body-file is a usage
 // error; `template rm` of an id that is not there answers ok; a member's template write says only an admin can change them. A brief flag with
 // `--template`, and `--template` with `--no-template`, are usage errors. A create replayed by its idempotency key is
-// answered its item whatever happened to the template since. A plan never applies one.
+// answered its item whatever happened to the template since. A plan never applies one. `initiative edit` and `epic edit`
+// take `--template <NAME>` too (reeve#123, GRA-917): it fills a brief that is blank after trimming from the level's
+// template of that name, beside the edit's other flags; a brief that is not blank and an unknown name are `validation`
+// errors, nothing written; beside a brief flag it is a usage error, nothing sent.
 // An item create's key is its level's (each level keeps its own keys, as the planner's tables do): a story, an epic
 // and an initiative created under one key are three items, and a key another level used replays nothing.
 'use strict';
@@ -132,13 +135,13 @@ const SPEC = {
   'initiative show': { pos: 1 },
   'initiative ls': { pos: 0 },
   'initiative create': { pos: 0, val: ['idempotency-key', 'title', 'horizon', 'brief', 'brief-file', 'template', 'target-month', 'owner', 'external-ref'], bool: ['no-template'], req: ['idempotency-key', 'title', 'horizon'] },
-  'initiative edit': { pos: 1, val: ['version', 'title', 'brief', 'brief-file', 'horizon', 'target-month', 'owner', 'external-ref'], bool: ['no-owner', 'no-target-month'], req: ['version'] },
+  'initiative edit': { pos: 1, val: ['version', 'title', 'brief', 'brief-file', 'template', 'horizon', 'target-month', 'owner', 'external-ref'], bool: ['no-owner', 'no-target-month'], req: ['version'] },
   'initiative discovery': DISCOVERY,
   'initiative findings': { pos: 1 },
   'epic show': { pos: 1 },
   'epic ls': { pos: 0, val: ['initiative'] },
   'epic create': { pos: 0, val: ['idempotency-key', 'title', 'initiative', 'brief', 'brief-file', 'template', 'external-ref'], bool: ['no-template'], req: ['idempotency-key', 'title'] },
-  'epic edit': { pos: 1, val: ['version', 'title', 'brief', 'brief-file', 'initiative', 'external-ref'], bool: ['no-initiative'], req: ['version'] },
+  'epic edit': { pos: 1, val: ['version', 'title', 'brief', 'brief-file', 'template', 'initiative', 'external-ref'], bool: ['no-initiative'], req: ['version'] },
   'epic discovery': DISCOVERY,
   'epic findings': { pos: 1 },
   'epic promise': PROMISE,
@@ -633,6 +636,8 @@ const templateWrite = (decide) => {
   ok(r.value);
 };
 const NO_TEMPLATE = { code: 'not_found', message: 'not found' };
+// The refusal of a name the level has no template of, on a create and an edit alike (the name echoed trimmed).
+const noTemplate = (level, name) => `no ${level} brief template is named ${JSON.stringify(name.trim())}: \`reeve template ls --level ${level}\` lists them`;
 // The brief a new initiative or epic starts from (the server's actions/templates.rs `starting_brief`, asked as the CLI
 // asks): a brief flag is the brief, an empty one too; else the template --template names; else nothing with
 // --no-template; else the level's default, when one is marked. A create replayed by its key is answered its item, so
@@ -642,11 +647,41 @@ const startingBrief = (level) => {
   if (createKey(level) in state.creates) return '';
   if (f.template !== undefined) {
     const t = templateNamed(level, f.template);
-    return t ? t.body : error('validation', `no ${level} brief template is named ${JSON.stringify(f.template.trim())}: \`reeve template ls --level ${level}\` lists them`);
+    return t ? t.body : error('validation', noTemplate(level, f.template));
   }
   if (f['no-template']) return '';
   const d = templatesOf().find((t) => t.level === level && t.is_default);
   return d ? d.body : '';
+};
+// PATCH of an initiative or an epic (actions/templates.rs `edited_brief`, GRA-917): the brief is --brief as sent, or
+// with --template the body of the level's template of that name, only while the stored brief is blank after trimming
+// (a template never replaces a brief). The planner checks the template before the version, then the version, then the
+// external reference. Read, checked and written under one lock, so a brief another writer filled in between is
+// refused, never overwritten. Test hook REEVE_FAKE_RACE_BRIEF=<KEY>=<brief>: another writer writes that brief (and
+// raises the version) after this command read its startup snapshot and before it reads the state it writes.
+const editBriefed = (table, level, fields) => {
+  const key = find(table, p0).key;
+  const r = withState((st) => {
+    let cur = (st.items || {})[key] || table[key];
+    const [rk, ...rv] = (process.env.REEVE_FAKE_RACE_BRIEF || '').split('=');
+    if (rk === key) cur = (st.items ||= {})[key] = { ...cur, brief: rv.join('='), version: cur.version + 1 };
+    let brief = f.brief ?? cur.brief;
+    if (f.template !== undefined) {
+      if (cur.brief.trim()) return { code: 'validation', message: `the brief of ${key} is not blank: a template only fills a blank brief; edit the brief itself, or empty it first` };
+      const t = templateNamed(level, f.template, st);
+      if (!t) return { code: 'validation', message: noTemplate(level, f.template) };
+      brief = t.body;
+    }
+    if (Number(f.version) !== cur.version) return { code: 'conflict', message: `${key} is at version ${cur.version}, not ${f.version}`, extra: { current: cur.version } };
+    const ref = f['external-ref'];
+    if (ref !== undefined && cur.external_ref && cur.external_ref !== ref) return { refused: 'external_ref_already_set' };
+    const value = { ...cur, ...fields(cur), brief, external_ref: ref ?? cur.external_ref ?? null, version: cur.version + 1 };
+    (st.items ||= {})[key] = value;
+    return { value };
+  });
+  if (r.refused) emit({ outcome: 'refused', reasons: [{ reason: r.refused }] }, 2);
+  if (r.code) error(r.code, r.message, r.extra);
+  ok(r.value);
 };
 // A blocker is between two stories: any other item is not_found.
 const storyNamed = (ref) => { const x = find(stories, ref); return kindOf(x) === 'story' ? x : error('not_found', 'not found'); };
@@ -1004,13 +1039,13 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
   'initiative findings': () => { const i = find(initiatives, p0); const own = all(epics, 'epic').filter((e) => e.initiative === i.key).map((e) => e.key); ok(findingsOf(i, [], all(stories, 'story').filter((x) => own.includes(x.epic)).length)); },
   'initiative ls': () => ok(all(initiatives, 'initiative')),
   'initiative create': () => { const brief = startingBrief('initiative'); ok(mint((id) => initiative(`GRA-${id}`, f.title, { brief, horizon: f.horizon, owner: f.owner || null, target_month: f['target-month'] || null, external_ref: f['external-ref'] || null }), 'initiative')); },
-  'initiative edit': () => { const i = find(initiatives, p0); ok(save({ ...bump(i), brief: f.brief ?? i.brief, title: f.title ?? i.title, horizon: f.horizon ?? i.horizon, owner: f['no-owner'] ? null : f.owner ?? i.owner, target_month: f['no-target-month'] ? null : f['target-month'] ?? i.target_month, external_ref: refOf(i) })); },
+  'initiative edit': () => editBriefed(initiatives, 'initiative', (i) => ({ title: f.title ?? i.title, horizon: f.horizon ?? i.horizon, owner: f['no-owner'] ? null : f.owner ?? i.owner, target_month: f['no-target-month'] ? null : f['target-month'] ?? i.target_month })),
   'initiative discovery': () => ok(save({ ...bump(find(initiatives, p0)), discovery_complete: f.complete ? { at: NOW, by: 'dan@example.com' } : null })),
   'epic show': () => ok(withLinks(find(epics, p0))),
   'epic findings': () => { const e = find(epics, p0); ok(findingsOf(e, [e.initiative], all(stories, 'story').filter((x) => x.epic === e.key).length)); },
   'epic ls': () => ok(all(epics, 'epic').filter((e) => !f.initiative || e.initiative === f.initiative)),
   'epic create': () => { const brief = startingBrief('epic'); ok(mint((id) => epic(`GRA-${id}`, f.title, { brief, initiative: f.initiative || null, external_ref: f['external-ref'] || null }), 'epic')); },
-  'epic edit': () => { const e = find(epics, p0); ok(save({ ...bump(e), brief: f.brief ?? e.brief, title: f.title ?? e.title, initiative: f['no-initiative'] ? null : f.initiative ?? e.initiative, external_ref: refOf(e) })); },
+  'epic edit': () => editBriefed(epics, 'epic', (e) => ({ title: f.title ?? e.title, initiative: f['no-initiative'] ? null : f.initiative ?? e.initiative })),
   'epic discovery': () => ok(save({ ...bump(find(epics, p0)), discovery_complete: f.complete ? { at: NOW, by: 'dan@example.com' } : null })),
   // --initiative (GRA-67): every decision on the initiative, on its epics and on their stories.
   'decision ls': () => {

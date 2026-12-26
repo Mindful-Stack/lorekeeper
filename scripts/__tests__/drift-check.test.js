@@ -1030,7 +1030,8 @@ test('gather: a large untracked file over a staged deletion does not overflow th
 }));
 
 test('codePart: a long minified line with many divisions scans in linear time', () => {
-    // Growth, not an absolute time: 4x the input may take ~4x as long, never ~16x.
+    // Growth, not an absolute time: 8x the input takes ~8x as long when linear, ~64x when
+    // quadratic; the wide gap keeps a loaded machine from failing it.
     const best = (n) => {
         const line = 'a=b/c;'.repeat(n);
         let min = Infinity;
@@ -1042,8 +1043,8 @@ test('codePart: a long minified line with many divisions scans in linear time', 
         return min;
     };
     best(5000); // warm up
-    const ratio = best(40000) / best(10000);
-    assert.ok(ratio < 9, `4x input took ${ratio.toFixed(1)}x as long`);
+    const ratio = best(40000) / best(5000);
+    assert.ok(ratio < 24, `8x input took ${ratio.toFixed(1)}x as long`);
 });
 
 test('codePart: a regex after an arrow is code', () => {
@@ -1061,19 +1062,20 @@ test('gather: a removed arrow returning a regex test is vanished', () => withTmp
     assert.ok('LegacyUrlPolicy' in gather(r).vanished);
 }));
 
-test('codePart: PostgreSQL dollar-quoted strings are code', () => {
-    assert.equal(D.codePart('SELECT $$/*$$, LegacySqlPolicy();', '.sql'), 'SELECT $$/*$$, LegacySqlPolicy();');
-    assert.equal(D.codePart("SELECT $fn$ -- x $fn$, Other(); -- note", '.sql').trim(), 'SELECT $fn$ -- x $fn$, Other();');
-    assert.equal(D.codePart('AS $body$', '.sql'), 'AS $body$');
+// Round 6: dollar quoting is not scanned (declined), so `$` never hides an SQL comment.
+test('codePart: a $ in SQL never hides a trailing comment', () => {
+    assert.equal(D.codePart('$msg$; -- LegacyMessagePolicy', '.sql').trim(), '$msg$;');
+    assert.equal(D.codePart('SELECT 1 AS price$usd$; -- LegacyPricePolicy', '.sql').trim(), 'SELECT 1 AS price$usd$;');
 });
 
-test('gather: a removed call after a dollar-quoted /* is vanished', () => withTmp((tmp) => {
+test('gather: a call replaced by a comment after a closing dollar quote is vanished', () => withTmp((tmp) => {
     const r = repoWith(tmp, {
-        'db/q.sql': 'SELECT $$/*$$, LegacySqlPolicy();\n',
-        'docs/design.md': 'Queries call LegacySqlPolicy.\n',
+        'db/q.sql': 'SELECT LegacyMessagePolicy();\nSELECT LegacyPricePolicy();\n',
+        'docs/design.md': 'Uses LegacyMessagePolicy and LegacyPricePolicy.\n',
     });
-    write(r, 'db/q.sql', 'SELECT $$/*$$;\n');
-    assert.ok('LegacySqlPolicy' in gather(r).vanished);
+    write(r, 'db/q.sql', 'SELECT $msg$\nhello\n$msg$; -- LegacyMessagePolicy\nSELECT 1 AS price$usd$; -- LegacyPricePolicy\n');
+    const v = gather(r).vanished;
+    assert.ok('LegacyMessagePolicy' in v && 'LegacyPricePolicy' in v, JSON.stringify(v));
 }));
 
 // ---------------------------------------------------- the skill and its wiring

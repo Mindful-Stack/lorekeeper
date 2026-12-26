@@ -224,18 +224,6 @@ function scanLine(line, ext) {
             i = j + 1;
             continue;
         }
-        // PostgreSQL dollar quoting ($$…$$, $tag$…$tag$): code, whatever it holds. A body
-        // left open runs on past this line, so the rest of the line is code too.
-        if (ext === '.sql' && c === '$') {
-            const m = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(line.slice(i, i + 64));
-            if (m) {
-                const close = line.indexOf(m[0], i + m[0].length);
-                const end = close < 0 ? line.length : close + m[0].length;
-                append(line.slice(i, end));
-                i = end;
-                continue;
-            }
-        }
         if (blocks && line.startsWith('/*', i)) {
             const close = line.indexOf('*/', i + 2);
             comment = true;

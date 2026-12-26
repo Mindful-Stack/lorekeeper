@@ -68,7 +68,9 @@ Point `--repo` at the checkout or worktree to check (default: the current direct
     node ${CLAUDE_PLUGIN_ROOT}/scripts/drift-check.js --repo service-pr884 --pr 884
     node ${CLAUDE_PLUGIN_ROOT}/scripts/drift-check.js --repo service-pr1069 --base feat/gra-707-durable-storage
 
-`--no-pr` skips the `gh pr view` lookup; `--json` prints the raw bundle.
+`--no-pr` skips the `gh pr view` lookup; `--json` prints the raw bundle, with the same
+snake_case keys as the workspace CLI it replaced (`changed_files`, `merge_base`,
+`renamed_or_deleted`, …) plus `exclusions` and `head`.
 
 Pass `--base` for a stacked PR whose base is another feature branch.
 The base defaults to the PR's base branch, then `origin/HEAD`, `main`, and
@@ -87,9 +89,12 @@ The bundle has four sections:
    behaviour the branch changed.
 4. **The PR description.**
 
-If the header shows a **Not pushed** block, the working tree has uncommitted
-or untracked work. Check comments and docs against the working tree, but
-check the PR body against the *pushed* commits (`git diff origin/<base>...HEAD`).
+If the header shows a **Working-tree changes** block, the working tree has uncommitted
+or untracked work. Check comments and docs against the working tree. A clean tree is no
+proof the PR has your commits: local `HEAD` can be ahead of what was pushed, and the header
+says so when it differs from the PR head. Always check the PR body against the PR itself,
+`gh pr diff <number>` (or its head SHA, `gh pr view <number> --json headRefOid`), never
+against local `HEAD`.
 Mark with ⏳ any PR-body finding that only becomes true once local work lands.
 Untracked files feed the symbol search, but their own comments aren't
 listed: they were written together with the code they describe.
@@ -121,7 +126,7 @@ the diff touched, not only the lines the script listed. Contract comments
 (params, return values, throws, side effects) drift most and matter most.
 
 For the **PR description**, check each concrete claim against
-`gh pr diff` / `git diff <merge-base>`:
+`gh pr diff <number>`, the PR's own diff, not local commits:
 
 - the files, components or endpoints it says changed
 - "no behaviour change", "backwards compatible", "no migration"

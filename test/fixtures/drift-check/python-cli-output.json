@@ -1,0 +1,81 @@
+{
+ "repo": "<repo>",
+ "base": "main",
+ "merge_base": "<merge-base>",
+ "changed_files": [
+  "src/Charge.cs"
+ ],
+ "deleted": [
+  "src/Gone.cs"
+ ],
+ "renamed_or_deleted": [
+  [
+   "D",
+   "src/Gone.cs"
+  ],
+  [
+   "R100",
+   "src/Move.cs",
+   "src/Moved.cs"
+  ]
+ ],
+ "uncommitted": [
+  "src/Charge.cs"
+ ],
+ "untracked": [],
+ "comments": {
+  "src/Charge.cs": [
+   [
+    2,
+    "// Retries 3 times via LegacyRetryPolicy"
+   ]
+  ]
+ },
+ "vanished": {
+  "GoneThing": [
+   [
+    "docs/design.md",
+    2,
+    "GoneThing and src/Move.cs are described here."
+   ]
+  ],
+  "LegacyRetryPolicy": [
+   [
+    "src/Charge.cs",
+    2,
+    "// Retries 3 times via LegacyRetryPolicy"
+   ],
+   [
+    "src/Other.cs",
+    1,
+    "// Uses LegacyRetryPolicy under the hood"
+   ],
+   [
+    "docs/design.md",
+    1,
+    "Charges go through `LegacyRetryPolicy` (3 attempts)."
+   ]
+  ],
+  "path:src/Move.cs": [
+   [
+    "docs/design.md",
+    2,
+    "GoneThing and src/Move.cs are described here."
+   ]
+  ]
+ },
+ "docs": {
+  "docs/design.md": [
+   [
+    2,
+    "GoneThing",
+    "GoneThing and src/Move.cs are described here."
+   ]
+  ]
+ },
+ "vanished_checked": 2,
+ "vanished_total": 2,
+ "pr": {
+  "error": "no git remotes found"
+ }
+}

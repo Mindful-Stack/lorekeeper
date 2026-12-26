@@ -77,8 +77,55 @@ function git(repo, args, ok = [0]) {
     return r.stdout;
 }
 
-function gitLines(repo, args, ok) {
-    return git(repo, args, ok).split('\n').filter((l) => l !== '');
+// NUL-delimited output (`-z`): paths come back verbatim, whatever characters they hold.
+function gitZ(repo, args, ok) {
+    return git(repo, args, ok).split('\0').filter((l) => l !== '');
+}
+
+// A path handed to git as itself, never as a glob or magic pathspec.
+const literal = (p) => `:(literal)${p}`;
+
+// Git C-quotes a path holding a quote, backslash or control character, even with
+// core.quotepath=off: `"src/a\tb.cs"`. Octal escapes are UTF-8 bytes.
+const C_ESCAPES = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 };
+function unquotePath(s) {
+    if (!(s.length >= 2 && s.startsWith('"') && s.endsWith('"'))) return s;
+    const bytes = [];
+    const body = s.slice(1, -1);
+    for (let i = 0; i < body.length; i++) {
+        const c = body[i];
+        if (c !== '\\') {
+            bytes.push(...Buffer.from(c, 'utf8'));
+            continue;
+        }
+        const next = body[++i];
+        if (/[0-7]/.test(next)) {
+            bytes.push(parseInt(body.slice(i, i + 3), 8));
+            i += 2;
+        } else bytes.push(C_ESCAPES[next] === undefined ? next.charCodeAt(0) : C_ESCAPES[next]);
+    }
+    return Buffer.from(bytes).toString('utf8');
+}
+
+// `git diff --name-status -z`: [[status, path]] or [[status, from, to]] for renames and copies.
+function parseNameStatus(tokens) {
+    const out = [];
+    for (let i = 0; i < tokens.length;) {
+        const st = tokens[i++];
+        out.push(st[0] === 'R' || st[0] === 'C' ? [st, tokens[i++], tokens[i++]] : [st, tokens[i++]]);
+    }
+    return out;
+}
+
+// `git status --porcelain -z`: the tracked paths with changes; a rename's source follows it.
+function parsePorcelain(tokens) {
+    const out = [];
+    for (let i = 0; i < tokens.length; i++) {
+        const xy = tokens[i].slice(0, 2);
+        if (xy !== '??') out.push(tokens[i].slice(3));
+        if (xy[0] === 'R' || xy[0] === 'C') i++;
+    }
+    return out.sort();
 }
 
 // Merge-base of HEAD with the base branch; prefers origin/<base>.
@@ -100,14 +147,31 @@ function resolveBase(repo, base) {
 
 const extOf = (p) => path.posix.extname(p).toLowerCase();
 
-function isComment(line, ext) {
+function isWholeComment(line, ext) {
     const s = line.trim();
     if (!s) return false;
     if (s.startsWith('//') || BLOCK_STARTS.some((b) => s.startsWith(b))) return true;
     if (HASH_EXTS.has(ext) && s.startsWith('#') && !s.startsWith('#!')) return true;
-    if (DASH_EXTS.has(ext) && s.startsWith('--')) return true;
-    // trailing comment: `code;  // note`
+    return DASH_EXTS.has(ext) && s.startsWith('--');
+}
+
+// A line that is or ends in a comment: `code;  // note` counts.
+function isComment(line, ext) {
+    if (isWholeComment(line, ext)) return true;
+    const s = line.trim();
     return s.includes(' // ') || (HASH_EXTS.has(ext) && s.includes(' # '));
+}
+
+// The code on a line, without its comment: '' for a comment line, the part before a
+// trailing comment otherwise.
+function codePart(line, ext) {
+    if (isWholeComment(line, ext)) return '';
+    let s = line;
+    for (const marker of [' // ', ...(HASH_EXTS.has(ext) ? [' # '] : [])]) {
+        const i = s.indexOf(marker);
+        if (i >= 0) s = s.slice(0, i);
+    }
+    return s;
 }
 
 // Splits a unified diff into { path: { hunks: [[newStart, newLen]], added, removed } }. Paths
@@ -117,6 +181,11 @@ function isComment(line, ext) {
 // Hunk bodies are read by counting down the old/new lengths from each `@@` header, so a
 // removed SQL comment (`-- x` shows up as `--- x`) or an added `++ x` line is never mistaken
 // for a file header.
+function headerPath(line) {
+    const p = line.slice(4);
+    return p.startsWith('"') ? unquotePath(p) : p.replace(/\t.*$/, '');
+}
+
 function parseDiff(text) {
     const files = Object.create(null);
     let cur = null;
@@ -142,10 +211,10 @@ function parseDiff(text) {
         }
         let m;
         if (line.startsWith('--- ')) {
-            const p = line.slice(4).replace(/\t.*$/, '');
+            const p = headerPath(line);
             oldPath = p === '/dev/null' ? null : (p.startsWith('a/') ? p.slice(2) : p);
         } else if (line.startsWith('+++ ')) {
-            let p = line.slice(4).replace(/\t.*$/, '');
+            let p = headerPath(line);
             if (p.startsWith('b/')) p = p.slice(2);
             if (p === '/dev/null') {
                 if (oldPath === null) cur = null;
@@ -155,6 +224,7 @@ function parseDiff(text) {
                 }
             } else {
                 files[p] = files[p] || { hunks: [], added: [], removed: [] };
+                delete files[p].deleted; // a typechange is a delete and an add of one path
                 cur = files[p];
             }
         } else if ((m = HUNK_RE.exec(line))) {
@@ -184,7 +254,8 @@ function declaredNames(lines) {
     return new Set([...names].filter((n) => looksLikeSymbol(n)));
 }
 
-// Identifiers present in removed lines but absent from added lines.
+// Identifiers present in removed lines but absent from added lines. The caller passes code
+// only (see codePart), so prose that names a symbol neither seeds nor hides it.
 function vanishedCandidates(removed, added) {
     const gone = new Set(removed.join('\n').match(IDENT_RE) || []);
     const still = new Set(added.join('\n').match(IDENT_RE) || []);
@@ -258,7 +329,8 @@ function resolveExclusions(root, env = process.env) {
         const entry = homes.repos.find((r) => r && r.name === name);
         adr.push(path.join(root, (entry && entry.adrDir) || homes.config.localDir));
         if ((entry && entry.adrDir) || declares(path.join(homes.root, 'household.json'), (m) => m.adr && m.adr.localDir)) adrSource = 'manifest';
-        if (declares(path.join(homes.root, 'household.json'), (m) => m.knowledge_base)) kbSource = 'manifest';
+        const declaresKb = (m) => m.knowledge_base || (Array.isArray(m.shared_knowledge_bases) && m.shared_knowledge_bases.length);
+        if (declares(path.join(homes.root, 'household.json'), declaresKb)) kbSource = 'manifest';
         const kbNames = [homes.teamKb, ...homes.otherKbs.map((k) => k.name)];
         for (const k of kbNames) kb.push(path.join(homes.root, k));
         adr.push(homes.sharedHome, ...homes.otherKbs.map((k) => k.dir));
@@ -298,12 +370,34 @@ function isLivingDoc(p, exclusions = { adr: [], kb: [] }) {
 
 // ----------------------------------------------------------------- gathering
 
+// The path's text when it is a regular file inside `root`; never through a symlink, neither
+// the file itself nor a directory on the way to it. Null otherwise.
+function readInside(root, rel) {
+    const abs = path.join(root, rel);
+    try {
+        if (!fs.lstatSync(abs).isFile()) return null;
+        if (inside(root, fs.realpathSync(abs)) === null) return null;
+        return fs.readFileSync(abs, 'utf8');
+    } catch (e) {
+        return null;
+    }
+}
+
+function isRegularInside(root, rel) {
+    const abs = path.join(root, rel);
+    try {
+        return fs.lstatSync(abs).isFile() && inside(root, fs.realpathSync(abs)) !== null;
+    } catch (e) {
+        return false;
+    }
+}
+
 function commentsNearHunks(repo, p, hunks, context) {
     const ext = extOf(p);
     if (!CODE_EXTS.has(ext)) return [];
-    const file = path.join(repo, p);
-    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return [];
-    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+    const text = readInside(repo, p);
+    if (text === null) return [];
+    const lines = text.split(/\r?\n/);
     const wanted = new Set();
     for (const [start, length] of hunks) {
         const lo = Math.max(1, start - context);
@@ -334,24 +428,28 @@ function* batches(items, maxBytes = 24000) {
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const wordRe = (w) => new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRe(w)}(?![\\p{L}\\p{N}_])`, 'u');
+
 // git grep -w for many words; returns Map(word -> [[path, line, text]]). The paths are passed
-// in batches so a large repo can't overflow argv; git grep exits 1 for "no match", anything
-// above that is an error.
-function grepWords(repo, words, pathspecs) {
+// as literal pathspecs in batches so a large repo can't overflow argv; `-z` keeps a `:` in a
+// path from splitting the row. git grep exits 1 for "no match", anything above is an error.
+function grepWords(repo, words, paths) {
     const out = new Map();
-    if (!words.size || !pathspecs.length) return out;
-    const args = ['grep', '-n', '-w', '-I', '-F', '--no-color', '--untracked'];
+    if (!words.size || !paths.length) return out;
+    const args = ['grep', '-z', '-n', '-w', '-I', '-F', '--no-color', '--untracked'];
     for (const w of [...words].sort()) args.push('-e', w);
-    const rows = [];
-    for (const chunk of batches(pathspecs)) rows.push(...gitLines(repo, [...args, '--', ...chunk], [0, 1]));
-    const res = new Map([...words].map((w) => [w, new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRe(w)}(?![\\p{L}\\p{N}_])`, 'u')]));
-    for (const row of rows) {
-        const m = /^([^:]*):(\d+):(.*?)\r?$/.exec(row);
-        if (!m) continue;
-        for (const [w, re] of res) {
-            if (re.test(m[3])) {
-                if (!out.has(w)) out.set(w, []);
-                out.get(w).push([m[1], Number(m[2]), m[3].trim()]);
+    const res = new Map([...words].map((w) => [w, wordRe(w)]));
+    for (const chunk of batches(paths.map(literal))) {
+        const raw = git(repo, [...args, '--', ...chunk], [0, 1]);
+        const row = /([^\0]*)\0(\d+)\0([^\n]*)\n/gy;
+        let m;
+        while ((m = row.exec(raw))) {
+            const text = m[3].replace(/\r$/, '');
+            for (const [w, re] of res) {
+                if (re.test(text)) {
+                    if (!out.has(w)) out.set(w, []);
+                    out.get(w).push([m[1], Number(m[2]), text.trim()]);
+                }
             }
         }
     }
@@ -359,7 +457,7 @@ function grepWords(repo, words, pathspecs) {
 }
 
 function prInfo(repo, pr) {
-    const args = ['pr', 'view', ...(pr ? [String(pr)] : []), '--json', 'number,title,body,url,baseRefName,headRefName'];
+    const args = ['pr', 'view', ...(pr ? [String(pr)] : []), '--json', 'number,title,body,url,baseRefName,headRefName,headRefOid'];
     const r = spawnSync('gh', args, { cwd: repo, encoding: 'utf8', timeout: 60000 });
     if (r.error) return { error: r.error.message };
     if (r.status !== 0) return { error: String(r.stderr).trim() || 'no PR for this branch' };
@@ -378,37 +476,44 @@ function gather(repoArg, opts = {}) {
     if (!base && prData.baseRefName) base = prData.baseRefName;
     const { ref: baseRef, mergeBase: mb } = resolveBase(root, base);
 
-    // merge-base vs working tree: includes uncommitted edits to tracked files. Prefixes are
-    // pinned so diff.mnemonicPrefix / diff.noprefix in the user's git config can't change how
-    // paths are read.
-    const diff = parseDiff(git(root, ['diff', '-U0', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', mb]));
-    const renames = gitLines(root, ['diff', '--name-status', '-M', mb])
-        .map((l) => l.split('\t')).filter((r) => r[0][0] === 'R' || r[0][0] === 'D');
+    // merge-base vs working tree: includes uncommitted edits to tracked files. The inventory
+    // comes from name-status, so a pure rename, an empty file or a binary file is listed even
+    // though the patch has no ---/+++ headers for it; the patch only supplies hunks and lines.
+    // Prefixes are pinned so diff.mnemonicPrefix / diff.noprefix in the user's git config
+    // can't change how paths are read, and -M so diff.renames can't either.
+    const DIFF_OPTS = ['--no-color', '--no-ext-diff', '-M'];
+    const patch = parseDiff(git(root, ['diff', '-U0', '--no-textconv', ...DIFF_OPTS, '--src-prefix=a/', '--dst-prefix=b/', mb]));
+    const entries = parseNameStatus(gitZ(root, ['diff', '--name-status', '-z', ...DIFF_OPTS, mb]));
+    const diff = Object.create(null);
+    const lines = (p) => patch[p] || { hunks: [], added: [], removed: [] };
+    for (const [st, from, to] of entries) {
+        if (st[0] === 'D') diff[from] = { ...lines(from), deleted: true };
+        else diff[to || from] = { ...lines(to || from), deleted: false };
+    }
+    const renames = entries.filter((r) => r[0][0] === 'R' || r[0][0] === 'D');
     const oldPaths = renames.map((r) => r[1]);
 
     // New files git doesn't track yet are invisible to `git diff`. Count their lines as added
     // so a symbol moved into one isn't reported as vanished, and so their declarations feed
     // the doc search. Their own comments were written with the code, so they aren't listed as
     // drift candidates.
-    const untracked = gitLines(root, ['ls-files', '--others', '--exclude-standard']);
+    const untracked = gitZ(root, ['ls-files', '-z', '--others', '--exclude-standard']);
     for (const p of untracked) {
         const ext = extOf(p);
         if (!CODE_EXTS.has(ext) && !DOC_EXTS.has(ext)) continue;
-        let text;
-        try {
-            text = fs.readFileSync(path.join(root, p), 'utf8');
-        } catch (e) {
-            continue;
-        }
+        const text = readInside(root, p);
+        if (text === null) continue;
         diff[p] = { hunks: [], added: text.split(/\r?\n/), removed: [], isNew: true };
     }
 
-    const uncommitted = gitLines(root, ['status', '--porcelain']).filter((l) => l.slice(0, 2) !== '??').map((l) => l.slice(3)).sort();
+    const uncommitted = parsePorcelain(gitZ(root, ['status', '--porcelain', '-z']));
 
+    // Only regular files inside the checkout are searched or read: a symlink could point
+    // anywhere on the machine.
     const exclusions = resolveExclusions(root);
-    const tracked = [...gitLines(root, ['ls-files']), ...untracked];
-    const living = tracked.filter((p) => isLivingDoc(p, exclusions));
-    const codeFiles = tracked.filter((p) => CODE_EXTS.has(extOf(p)));
+    const tracked = [...gitZ(root, ['ls-files', '-z']), ...untracked];
+    const living = tracked.filter((p) => isLivingDoc(p, exclusions) && isRegularInside(root, p));
+    const codeFiles = tracked.filter((p) => CODE_EXTS.has(extOf(p)) && isRegularInside(root, p));
 
     const comments = Object.create(null);
     for (const [p, d] of Object.entries(diff)) {
@@ -419,17 +524,22 @@ function gather(repoArg, opts = {}) {
 
     const removedAll = Object.values(diff).flatMap((d) => d.removed);
     const addedAll = Object.values(diff).flatMap((d) => d.added);
-    const allCands = [...vanishedCandidates(removedAll, addedAll)].sort();
+    // Candidates come from removed code, minus comments; prose the branch removed or added
+    // (a doc, an ADR, a comment) neither seeds a candidate nor hides one.
+    const code = (side) => Object.entries(diff).filter(([p]) => CODE_EXTS.has(extOf(p)))
+        .flatMap(([p, d]) => d[side].map((l) => codePart(l, extOf(p))));
+    const allCands = [...vanishedCandidates(code('removed'), code('added'))].sort();
     const cands = allCands.slice(0, maxVanished);
 
-    // A candidate truly vanished only if no code line still uses it outside a comment. Then
-    // any prose mention of it is suspect.
+    // A candidate truly vanished only if no code line still uses it in its code part (a call
+    // with a trailing comment still counts). Then any prose mention of it is suspect.
     const uses = codeFiles.length ? grepWords(root, new Set(cands), codeFiles) : new Map();
     const docUses = living.length ? grepWords(root, new Set(cands), living) : new Map();
     const vanished = Object.create(null);
     for (const w of cands) {
         const hits = uses.get(w) || [];
-        if (hits.some(([p, , t]) => !isComment(t, extOf(p)))) continue; // still used in code
+        const re = wordRe(w);
+        if (hits.some(([p, , t]) => re.test(codePart(t, extOf(p))))) continue; // still used in code
         const prose = [...hits, ...(docUses.get(w) || [])];
         if (prose.length) vanished[w] = prose;
     }
@@ -441,12 +551,8 @@ function gather(repoArg, opts = {}) {
         const nameRe = isGenericName(name) ? null : new RegExp(`(?<![\\w./-])${escapeRe(name)}(?![\\w-])`);
         const hits = [];
         for (const p of living) {
-            let txt;
-            try {
-                txt = fs.readFileSync(path.join(root, p), 'utf8');
-            } catch (e) {
-                continue;
-            }
+            const txt = readInside(root, p);
+            if (txt === null) continue;
             txt.split(/\r?\n/).forEach((line, i) => {
                 if (line.includes(old) || (nameRe && nameRe.test(line))) hits.push([p, i + 1, line.trim()]);
             });
@@ -480,7 +586,36 @@ function gather(repoArg, opts = {}) {
         docs,
         vanishedChecked: cands.length,
         vanishedTotal: allCands.length,
+        head: git(root, ['rev-parse', 'HEAD']).trim(),
         pr: prData,
+    };
+}
+
+// The bundle as `--json` prints it: the workspace CLI's snake_case keys, in its order, so a
+// consumer of the old CLI keeps every field. `exclusions` and `head` are new.
+function toJson(b) {
+    return {
+        repo: b.repo,
+        base: b.base,
+        merge_base: b.mergeBase,
+        changed_files: b.changedFiles,
+        deleted: b.deleted,
+        renamed_or_deleted: b.renamedOrDeleted,
+        uncommitted: b.uncommitted,
+        untracked: b.untracked,
+        comments: b.comments,
+        vanished: b.vanished,
+        docs: b.docs,
+        vanished_checked: b.vanishedChecked,
+        vanished_total: b.vanishedTotal,
+        pr: b.pr,
+        exclusions: {
+            adr: b.exclusions.adr,
+            kb: b.exclusions.kb,
+            adr_source: b.exclusions.adrSource,
+            kb_source: b.exclusions.kbSource,
+        },
+        head: b.head,
     };
 }
 
@@ -528,9 +663,13 @@ function render(b, cap = 40) {
         ? `Skipped as snapshots or a separate update flow (${source}): ${skipped.map((x) => `\`${x}/\``).join(', ')}`
         : `Skipped as snapshots: none (${source})`, '');
     if (b.uncommitted.length || b.untracked.length) {
-        o.push('**Not pushed** — check the PR body against pushed commits, and mark findings that depend on these:',
+        o.push('**Working-tree changes** — comments and docs are checked against these; the PR does not have them, so mark findings that depend on them:',
             `- uncommitted: ${b.uncommitted.join(', ') || '—'}`,
             `- untracked (new): ${b.untracked.join(', ') || '—'}`, '');
+    }
+    // Local commits can be ahead of (or behind) what the PR holds even when the tree is clean.
+    if (b.pr && b.pr.headRefOid && b.head && b.pr.headRefOid !== b.head) {
+        o.push(`**Local HEAD ${b.head.slice(0, 12)} is not the PR head ${b.pr.headRefOid.slice(0, 12)}** — check the PR body against \`gh pr diff ${b.pr.number}\`, not local commits.`, '');
     }
 
     o.push('## 1. Comments in or next to changed code');
@@ -609,7 +748,7 @@ function main(argv, deps = {}) {
             context: flags.context === undefined ? undefined : Number(flags.context),
             prInfo: flags['no-pr'] ? () => ({ error: 'skipped (--no-pr)' }) : deps.prInfo,
         });
-        process.stdout.write(`${flags.json ? JSON.stringify(bundle, null, 1) : render(bundle)}\n`);
+        process.stdout.write(`${flags.json ? JSON.stringify(toJson(bundle), null, 1) : render(bundle)}\n`);
         return 0;
     } catch (e) {
         process.stderr.write(`error: ${e.message}\n`);
@@ -618,8 +757,8 @@ function main(argv, deps = {}) {
 }
 
 module.exports = {
-    isComment, parseDiff, looksLikeSymbol, declaredNames, vanishedCandidates, isGenericName,
-    parseArgs, resolveExclusions, isLivingDoc, batches, commentBlocks, gather, render, main,
+    isComment, codePart, parseDiff, unquotePath, parseNameStatus, looksLikeSymbol, declaredNames, vanishedCandidates, isGenericName,
+    parseArgs, resolveExclusions, isLivingDoc, batches, commentBlocks, gather, toJson, render, main,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

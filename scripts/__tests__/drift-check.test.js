@@ -451,15 +451,18 @@ test('gather: origin/<base> wins over a local <base> that moved on', () => withT
     assert.deepEqual(b.changedFiles, ['src/Landed.cs', 'src/Mine.cs']);
 }));
 
-test('gather: a renamed file is looked up by its old path', () => withTmp((tmp) => {
+test('gather: a renamed file is looked up by its old path and listed under its new one', () => withTmp((tmp) => {
     const r = repoWith(tmp, {
         'src/Charge.cs': 'class Charge {\n    int a = 1;\n    int b = 2;\n    int c = 3;\n}\n',
-        'docs/design.md': 'Retries live in src/Charge.cs.\n',
+        'docs/design.md': 'Retries live in src/Charge.cs.\nThe Payment flow retries.\n',
     });
-    sh(r, 'mv', 'src/Charge.cs', 'src/Pay.cs');
+    sh(r, 'mv', 'src/Charge.cs', 'src/Payment.cs');
     const b = gather(r);
     assert.deepEqual(b.renamedOrDeleted.map((x) => x[0][0]), ['R']);
     assert.deepEqual(b.vanished['path:src/Charge.cs'].map(([p]) => p), ['docs/design.md']);
+    // A content-preserving rename has no ---/+++ headers; the destination still counts.
+    assert.deepEqual(b.changedFiles, ['src/Payment.cs']);
+    assert.deepEqual(b.docs['docs/design.md'], [[2, 'Payment', 'The Payment flow retries.']]);
 }));
 
 test('gather: lines of an untracked file count as added', () => withTmp((tmp) => {
@@ -474,17 +477,18 @@ test('gather: lines of an untracked file count as added', () => withTmp((tmp) =>
     assert.deepEqual(b.untracked, ['src/B.cs']);
 }));
 
-test('render: the "Not pushed" block appears only with uncommitted or untracked work', () => withTmp((tmp) => {
+test('render: the working-tree block appears only with uncommitted or untracked work', () => withTmp((tmp) => {
     const r = repoWith(tmp, { 'src/A.cs': 'x = 1;\n' });
     write(r, 'src/A.cs', 'x = 2;\n');
     write(r, 'src/New.cs', 'x = 1;\n');
     const dirty = D.render(gather(r));
-    assert.ok(dirty.includes('**Not pushed**'));
+    assert.ok(dirty.includes('**Working-tree changes**'));
+    assert.ok(!dirty.includes('Not pushed'));
     assert.ok(dirty.includes('- uncommitted: src/A.cs'));
     assert.ok(dirty.includes('- untracked (new): src/New.cs'));
     sh(r, 'add', '.');
     sh(r, 'commit', '-qm', 'work');
-    assert.ok(!D.render(gather(r)).includes('Not pushed'));
+    assert.ok(!D.render(gather(r)).includes('Working-tree changes'));
 }));
 
 test('gather: --context widens or narrows the comment window', () => withTmp((tmp) => {
@@ -621,7 +625,7 @@ test('CLI: prints the bundle and exits 0; a bad flag exits 2', () => withTmp((tm
     const script = path.join(PLUGIN_ROOT, 'scripts', 'drift-check.js');
     const ok = spawnSync('node', [script, '--repo', r, '--base', 'main', '--no-pr', '--json'], { encoding: 'utf8' });
     assert.equal(ok.status, 0, ok.stderr);
-    assert.deepEqual(JSON.parse(ok.stdout).changedFiles, ['src/Charge.cs']);
+    assert.deepEqual(JSON.parse(ok.stdout).changed_files, ['src/Charge.cs']);
     const text = spawnSync('node', [script, '--repo', r, '--base', 'main', '--no-pr'], { encoding: 'utf8' });
     assert.ok(text.stdout.startsWith('# Drift candidates'));
     const bad = spawnSync('node', [script, '--nope'], { encoding: 'utf8' });
@@ -638,6 +642,186 @@ test('CLI: prints the bundle and exits 0; a bad flag exits 2', () => withTmp((tm
     assert.ok(help.stdout.startsWith('usage:'));
     const notGit = spawnSync('node', [script, '--repo', tmp], { encoding: 'utf8' });
     assert.equal(notGit.status, 2);
+}));
+
+// ------------------------------------------------- Codex review round (lk70)
+
+// 1. Symlinks are never followed.
+test('gather: symlinks to files outside the checkout are never read', () => withTmp((tmp) => {
+    const outside = path.join(tmp, 'outside');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'secret.cs'), '// SECRETCOMMENT one\n// SECRETCOMMENT two\nclass X {}\n');
+    fs.writeFileSync(path.join(outside, 'secret.md'), 'SECRETDOC names src/Gone.cs and LegacyRetryPolicy\n');
+    const r = repoWith(tmp, {
+        'src/Leak.cs': 'class Leak {}\n',
+        'src/Gone.cs': 'class Gone {}\n',
+        'src/Charge.cs': 'class Charge { void Run() { LegacyRetryPolicy.Go(3); } }\n',
+    });
+    // A tracked source file replaced by a symlink, a tracked doc that is a symlink, and
+    // untracked symlinks, all pointing outside.
+    fs.rmSync(path.join(r, 'src/Leak.cs'));
+    fs.symlinkSync(path.join(outside, 'secret.cs'), path.join(r, 'src/Leak.cs'));
+    fs.mkdirSync(path.join(r, 'docs'));
+    fs.symlinkSync(path.join(outside, 'secret.md'), path.join(r, 'docs/design.md'));
+    sh(r, 'add', '-A');
+    sh(r, 'commit', '-qm', 'links');
+    fs.symlinkSync(path.join(outside, 'secret.md'), path.join(r, 'docs/untracked-design.md'));
+    fs.symlinkSync(path.join(outside, 'secret.cs'), path.join(r, 'src/Untracked.cs'));
+    fs.symlinkSync(outside, path.join(r, 'docs/linkdir'));
+    sh(r, 'rm', '-q', 'src/Gone.cs');
+    write(r, 'src/Charge.cs', 'class Charge { void Run() { RetryPolicy.Go(5); } }\n');
+    const b = gather(r, { context: 50 });
+    assert.ok(b.changedFiles.includes('src/Leak.cs'));
+    const all = JSON.stringify(b) + D.render(b);
+    assert.ok(!all.includes('SECRET'), all);
+}));
+
+// 2. Removed symbols are seeded from code and each surviving match is classified.
+test('gather: prose that mentions a removed symbol does not hide it', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/Charge.cs': 'class Charge { void Run() { LegacyRetryPolicy.Go(3); } }\n',
+        'docs/design.md': 'Charges retry through LegacyRetryPolicy.\n',
+    });
+    // The branch removes the call but adds the name in a comment and an ADR.
+    write(r, 'src/Charge.cs', '// LegacyRetryPolicy is gone\nclass Charge { void Run() { RetryPolicy.Go(5); } }\n');
+    write(r, 'docs/adr/0001-retry.md', 'We dropped LegacyRetryPolicy.\n');
+    const b = gather(r);
+    assert.ok('LegacyRetryPolicy' in b.vanished, JSON.stringify(b.vanished));
+    assert.ok(b.vanished.LegacyRetryPolicy.some(([p]) => p === 'docs/design.md'));
+}));
+
+test('gather: a live call with a trailing comment keeps the symbol alive', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/A.cs': 'class A { void Run() { LegacyRetryPolicy.Go(); } }\n',
+        'src/B.cs': 'class B {\n    void Run() { LegacyRetryPolicy.Go(); // retry\n    }\n}\n',
+        'docs/design.md': 'See LegacyRetryPolicy.\n',
+    });
+    write(r, 'src/A.cs', 'class A { void Run() { } }\n');
+    assert.ok(!('LegacyRetryPolicy' in gather(r).vanished));
+}));
+
+test('gather: a symbol removed only from prose is not a candidate', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'docs/design.md': 'Uses OldDocThing.\n',
+        'docs/other.md': 'Also OldDocThing.\n',
+        'src/A.cs': 'class A {\n    // talks to OldCommentThing\n}\n',
+    });
+    write(r, 'docs/design.md', 'Uses something else.\n');
+    write(r, 'src/A.cs', 'class A {\n}\n');
+    const b = gather(r);
+    assert.equal(b.vanishedTotal, 0, JSON.stringify(b.vanished));
+}));
+
+// 3. The inventory comes from name-status.
+test('gather: empty and binary files are in the inventory', () => withTmp((tmp) => {
+    const r = repoWith(tmp, { 'src/A.cs': 'x = 1;\n' });
+    write(r, 'src/Empty.cs', '');
+    fs.writeFileSync(path.join(r, 'logo.png'), Buffer.from([0x89, 0x50, 0, 0, 1, 2, 3]));
+    sh(r, 'add', '.');
+    sh(r, 'commit', '-qm', 'empty and binary');
+    assert.deepEqual(gather(r).changedFiles, ['logo.png', 'src/Empty.cs']);
+}));
+
+// 4. Paths are NUL-delimited and literal.
+test('gather: a doc named docs/api:v2.md is searched', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/Charge.cs': 'class Charge { void Run() { LegacyRetryPolicy.Go(3); } }\n',
+        'docs/api:v2.md': 'Charges retry through LegacyRetryPolicy.\n',
+        'src/ChargeService.cs': 'x = 1;\n',
+        'docs/api:v3.md': 'The ChargeService retries.\n',
+    });
+    write(r, 'src/Charge.cs', 'class Charge { void Run() { RetryPolicy.Go(5); } }\n');
+    write(r, 'src/ChargeService.cs', 'x = 2;\n');
+    const b = gather(r);
+    assert.deepEqual(b.vanished.LegacyRetryPolicy.map(([p]) => p), ['docs/api:v2.md']);
+    assert.deepEqual(b.docs['docs/api:v3.md'], [[1, 'ChargeService', 'The ChargeService retries.']]);
+}));
+
+test('gather: paths git quotes in a patch are decoded', () => withTmp((tmp) => {
+    const name = 'src/Quo"te\tTab.cs';
+    const r = repoWith(tmp, { [name]: '// about the value\nx = 1;\n' });
+    write(r, name, '// about the value\nx = 2;\n');
+    const b = gather(r);
+    assert.deepEqual(b.changedFiles, [name]);
+    assert.deepEqual(b.comments[name], [[1, '// about the value']]);
+    assert.deepEqual(b.uncommitted, [name]);
+}));
+
+test('unquotePath: C-quoted git paths', () => {
+    assert.equal(D.unquotePath('"a/b\\tc\\"d\\\\e"'), 'a/b\tc"d\\e');
+    assert.equal(D.unquotePath('"\\303\\244.cs"'), 'ä.cs');
+    assert.equal(D.unquotePath('plain/path.cs'), 'plain/path.cs');
+});
+
+// 5. PR-body verification is against the PR head, not local HEAD.
+test('render: a clean checkout ahead of the PR head says so', () => withTmp((tmp) => {
+    const r = repoWith(tmp, { 'src/A.cs': 'x = 1;\n' });
+    write(r, 'src/A.cs', 'x = 2;\n');
+    sh(r, 'commit', '-qam', 'pushed');
+    const pushed = sh(r, 'rev-parse', 'HEAD').trim();
+    write(r, 'src/A.cs', 'x = 3;\n');
+    sh(r, 'commit', '-qam', 'local only');
+    const pr = () => ({ number: 9, title: 't', url: 'u', body: 'b', baseRefName: 'main', headRefOid: pushed });
+    const out = D.render(D.gather(r, { prInfo: pr }));
+    assert.ok(!out.includes('Working-tree changes'), out);
+    assert.ok(out.includes(`PR head ${pushed.slice(0, 12)}`), out);
+    assert.ok(out.includes('gh pr diff 9'), out);
+    // Once local HEAD is the PR head the note goes away.
+    sh(r, 'reset', '-q', '--hard', pushed);
+    assert.ok(!D.render(D.gather(r, { prInfo: pr })).includes('PR head'));
+}));
+
+test('the skill checks the PR body against the PR head, not local HEAD', () => {
+    const skill = read('skills', 'drift-check', 'SKILL.md');
+    assert.ok(!skill.includes('origin/<base>...HEAD'));
+    assert.ok(skill.includes('gh pr diff <number>'));
+    assert.ok(skill.includes('Working-tree changes'));
+});
+
+// 6. The JSON keys stay the workspace CLI's.
+test('CLI: --json keeps the keys and values of the old workspace CLI', () => withTmp((tmp) => {
+    // The repo test/fixtures/drift-check/python-cli-output.json was produced from.
+    const r = repoWith(tmp, {
+        'docs/design.md': 'Charges go through `LegacyRetryPolicy` (3 attempts).\nGoneThing and src/Move.cs are described here.\n',
+        'src/Other.cs': '// Uses LegacyRetryPolicy under the hood\nclass Other {}\n',
+        'src/Charge.cs': 'class Charge {\n    // Retries 3 times via LegacyRetryPolicy\n    void Run() { LegacyRetryPolicy.Go(3); }\n}\n',
+        'src/Gone.cs': 'class GoneThing {}\n',
+        'src/Move.cs': 'class Mover {\n    int a = 1;\n    int b = 2;\n}\n',
+    });
+    sh(r, 'rm', '-q', 'src/Gone.cs');
+    sh(r, 'mv', 'src/Move.cs', 'src/Moved.cs');
+    sh(r, 'commit', '-qm', 'change');
+    write(r, 'src/Charge.cs', 'class Charge {\n    // Retries 3 times via LegacyRetryPolicy\n    void Run() { RetryPolicy.Go(5); }\n}\n');
+    const script = path.join(PLUGIN_ROOT, 'scripts', 'drift-check.js');
+    const res = spawnSync('node', [script, '--repo', r, '--base', 'main', '--no-pr', '--json'], { encoding: 'utf8' });
+    assert.equal(res.status, 0, res.stderr);
+    const got = JSON.parse(res.stdout);
+    const old = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'test', 'fixtures', 'drift-check', 'python-cli-output.json'), 'utf8'));
+    for (const k of Object.keys(old)) assert.ok(k in got, `missing key ${k}`);
+    assert.equal(got.repo, r);
+    assert.match(got.merge_base, /^[0-9a-f]{12}$/);
+    // The old CLI dropped a pure rename's destination; the port lists it (finding 3).
+    assert.deepEqual(got.changed_files, [...old.changed_files, 'src/Moved.cs']);
+    for (const k of Object.keys(old)) {
+        if (['repo', 'merge_base', 'pr', 'changed_files'].includes(k)) continue;
+        assert.deepEqual(got[k], old[k], k);
+    }
+    assert.deepEqual(Object.keys(got.exclusions).sort(), ['adr', 'adr_source', 'kb', 'kb_source']);
+}));
+
+// 7. Knowledge-base provenance reads both manifest fields.
+test('resolveExclusions: shared knowledge bases alone count as declared', () => withTmp((tmp) => {
+    const hh = household(tmp);
+    const manifest = JSON.parse(fs.readFileSync(path.join(hh, 'household.json'), 'utf8'));
+    delete manifest.knowledge_base;
+    manifest.shared_knowledge_bases = ['common'];
+    write(hh, 'household.json', JSON.stringify(manifest));
+    fs.mkdirSync(path.join(hh, 'common', 'knowledge'), { recursive: true });
+    const e = D.resolveExclusions(hh);
+    assert.ok(e.kb.includes('common'), JSON.stringify(e));
+    assert.equal(e.kbSource, 'manifest');
+    const header = D.render({ ...gatherStub(), exclusions: e }).split('\n')[2];
+    assert.ok(header.includes('knowledge base: from the manifest'), header);
 }));
 
 // ---------------------------------------------------- the skill and its wiring

@@ -476,14 +476,29 @@ const kindOf = (v) => ('criteria' in v ? 'story' : 'horizon' in v ? 'initiative'
 const all = (table, kind) => Object.values({ ...table, ...Object.fromEntries(Object.entries(itemsOf()).filter(([, v]) => kindOf(v) === kind)) });
 // Activity appended by the fixture's own writes, newest first, per item key (state.activity); seeded items also have a canned history.
 const logActivity = (st, item, action, payload) => { const a = ((st.activity ||= {})[item.key] ||= []); a.unshift({ id: 1000 + Object.values(st.activity).reduce((n, l) => n + l.length, 0), at: NOW, actor: 'dan@example.com', via: 'interactive', entity_type: kindOf(item), entity_key: item.key, action, payload }); };
-const save = (item) => withState((st) => {
-  const before = (st.items || {})[item.key] || stories[item.key] || epics[item.key] || initiatives[item.key];
-  const changed = before ? Object.keys(item).filter((k) => k !== 'version' && JSON.stringify(item[k]) !== JSON.stringify(before[k])) : [];
+// Each write handler passes the action and payload Reeve logs for it (crates/reeve-planning/src/handler); no action logs nothing.
+const save = (item, action, payload) => withState((st) => {
   (st.items ||= {})[item.key] = item;
-  if (before && item.delivery !== before.delivery) logActivity(st, item, 'moved', { to: item.delivery, ...(item.resolution ? { resolution: item.resolution } : {}) });
-  else if (before && changed.length) logActivity(st, item, 'edited', { fields: changed });
+  if (action) logActivity(st, item, action, payload);
   return item;
 });
+// A create's entry: `imported` for a migrated story that starts past todo, else `created`; the key is logged once, on the first creation.
+const logCreated = (st, item) => {
+  const ref = item.external_ref ? { external_ref: item.external_ref } : {};
+  if (kindOf(item) === 'story' && item.external_ref && item.delivery !== 'todo') return logActivity(st, item, 'imported', ref);
+  logActivity(st, item, 'created', { title: item.title, ...(kindOf(item) === 'story' ? { kind: item.kind } : {}), ...ref });
+};
+// An edit's payload: an epic names the fields it changed and, when it moved, the initiative left and joined; a first external reference is carried.
+const editPayload = (before, after) => {
+  const p = {};
+  if (kindOf(before) === 'epic') {
+    const fields = ['title', 'brief', 'initiative'].filter((k) => before[k] !== after[k]);
+    if (fields.length) p.fields = fields;
+    if (before.initiative !== after.initiative) { p.from = { initiative: before.initiative ?? null }; p.to = { initiative: after.initiative ?? null }; }
+  }
+  if (f['external-ref'] !== undefined && !before.external_ref) p.external_ref = after.external_ref;
+  return p;
+};
 // Where a create is stored: an item create under its level and key, as each of the planner's item tables keeps its
 // own keys (a key is one word, so the space keeps the two apart); any other create under its key.
 const createKey = (level) => (level ? `${level} ${f['idempotency-key']}` : f['idempotency-key']);
@@ -495,7 +510,7 @@ const mint = (build, level) => withState((state) => {
     state.creates[key] = build(state.next++);
     if (state.creates[key].key) {
       (state.items ||= {})[state.creates[key].key] = state.creates[key];
-      logActivity(state, state.creates[key], 'created', 'criteria' in state.creates[key] ? { title: state.creates[key].title, kind: state.creates[key].kind } : { title: state.creates[key].title });
+      logCreated(state, state.creates[key]);
     }
   }
   return state.creates[key];
@@ -876,8 +891,7 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
 // canned history of a seeded item (GRA-31 has 60 entries, so the default of 50 cuts; any other 3). --limit is checked before the call is logged.
 // The key is looked up at the requested level only, as the real CLI does: an epic's key under `story activity` is not_found.
 const activityOf = (table, entityType) => {
-  const item = find(table, p0);
-  if (kindOf(item) !== entityType) error('not_found', `no ${entityType} ${p0}`);
+  const item = resolveRef(p0, entityType) || error('not_found', `no ${entityType} ${p0}`);
   const n = f.limit === undefined ? 50 : Number(f.limit);
   const seeded = table[item.key];
   const count = item.key === 'GRA-31' ? 60 : 3;
@@ -936,8 +950,8 @@ const activityOf = (table, entityType) => {
   'initiative activity': () => ok(activityOf(initiatives, 'initiative')),
   'story show': () => ok(withLinks(withGoals(withPromise(find(stories, p0))))),
   // POST and DELETE /stories/<key>/blocks: the answer is empty; a block that is there, or one that is not, changes nothing.
-  'story block': () => { const s = storyNamed(p0); const b = storyNamed(f.by); if (!s.blocked_by.includes(b.key)) save({ ...s, blocked_by: [...s.blocked_by, b.key] }); ok({}); },
-  'story unblock': () => { const s = storyNamed(p0); const b = storyNamed(f.by); if (s.blocked_by.includes(b.key)) save({ ...s, blocked_by: s.blocked_by.filter((k) => k !== b.key) }); ok({}); },
+  'story block': () => { const s = storyNamed(p0); const b = storyNamed(f.by); if (!s.blocked_by.includes(b.key)) save({ ...s, blocked_by: [...s.blocked_by, b.key] }, 'blocked_by', { blocker: b.key }); ok({}); },
+  'story unblock': () => { const s = storyNamed(p0); const b = storyNamed(f.by); if (s.blocked_by.includes(b.key)) save({ ...s, blocked_by: s.blocked_by.filter((k) => k !== b.key) }, 'unblocked', { blocker: b.key }); ok({}); },
   // GET /items/<key>/links: both lists, the item links read from this item's side.
   'link ls': () => { const x = anyItem(p0); ok({ links: linksOf(x.key), web_links: webLinksOf(x.key) }); },
   // POST /items/<key>/links and /web-links: the answer is the item's list after the add; a repeat changes nothing.
@@ -987,7 +1001,7 @@ const activityOf = (table, entityType) => {
       emit({ outcome: 'refused', overridable: true, reasons: readinessOf(s).reasons }, 2);
     if (to === 'done' && !['completed', 'dropped'].includes(f.resolution)) error('validation', 'moving to done needs --resolution completed or dropped');
     const owner = s.owner ?? (active(to) ? 'dan@example.com' : null); // the planner's rule; dan is auth status's email
-    ok(save({ ...(f.version ? bump(s) : { ...s, version: s.version + 1 }), delivery: to, resolution: to === 'done' ? f.resolution : null, owner }));
+    ok(save({ ...(f.version ? bump(s) : { ...s, version: s.version + 1 }), delivery: to, resolution: to === 'done' ? f.resolution : null, owner }, 'moved', { from: s.delivery, to, resolution: to === 'done' ? f.resolution : null }));
   },
   // Stories with a like title, most alike first: text 8 to 200 characters (several words are one text), --limit 1 to 10 (default 5), open ones and done ones.
   'story similar': () => {
@@ -999,21 +1013,22 @@ const activityOf = (table, entityType) => {
     const score = (x) => words.filter((w) => x.title.toLowerCase().includes(w)).length; // most alike first, as the planner orders by similarity
     ok(all(stories, 'story').filter((x) => score(x) > 0).sort((a, b) => score(b) - score(a)).slice(0, n).map((x) => ({ key: x.key, kind: x.kind, title: x.title, epic: x.epic, delivery: x.delivery, resolution: x.resolution })));
   },
-  'story edit': () => { const s = find(stories, p0); ok(save({ ...bump(s), title: f.title ?? s.title, kind: f.kind ?? s.kind, epic: f['no-epic'] ? null : f.epic ?? s.epic, owner: f['no-owner'] ? null : f.owner ?? s.owner, external_ref: refOf(s), description: f.description ?? s.description,
+  'story edit': () => { const s = find(stories, p0); const next = ({ ...bump(s), title: f.title ?? s.title, kind: f.kind ?? s.kind, epic: f['no-epic'] ? null : f.epic ?? s.epic, owner: f['no-owner'] ? null : f.owner ?? s.owner, external_ref: refOf(s), description: f.description ?? s.description,
     criteria: f.criterion ? f.criterion.map((text, i) => ({ text, done: !!(s.criteria[i] && s.criteria[i].text === text && s.criteria[i].done) })) : s.criteria,
-    labels: [...new Set([...s.labels, ...(f['add-label'] || [])])].filter((l) => !(f['remove-label'] || []).includes(l)) })); },
+    labels: [...new Set([...s.labels, ...(f['add-label'] || [])])].filter((l) => !(f['remove-label'] || []).includes(l)) });
+    ok(save(next, 'edited', editPayload(s, next))); },
   'initiative show': () => ok(withLinks(find(initiatives, p0))),
   'initiative findings': () => { const i = find(initiatives, p0); const own = all(epics, 'epic').filter((e) => e.initiative === i.key).map((e) => e.key); ok(findingsOf(i, [], all(stories, 'story').filter((x) => own.includes(x.epic)).length)); },
   'initiative ls': () => ok(all(initiatives, 'initiative')),
   'initiative create': () => { const brief = startingBrief('initiative'); ok(mint((id) => initiative(`GRA-${id}`, f.title, { brief, horizon: f.horizon, owner: f.owner || null, target_month: f['target-month'] || null, external_ref: f['external-ref'] || null }), 'initiative')); },
-  'initiative edit': () => { const i = find(initiatives, p0); ok(save({ ...bump(i), brief: f.brief ?? i.brief, title: f.title ?? i.title, horizon: f.horizon ?? i.horizon, owner: f['no-owner'] ? null : f.owner ?? i.owner, target_month: f['no-target-month'] ? null : f['target-month'] ?? i.target_month, external_ref: refOf(i) })); },
-  'initiative discovery': () => ok(save({ ...bump(find(initiatives, p0)), discovery_complete: f.complete ? { at: NOW, by: 'dan@example.com' } : null })),
+  'initiative edit': () => { const i = find(initiatives, p0); const next = ({ ...bump(i), brief: f.brief ?? i.brief, title: f.title ?? i.title, horizon: f.horizon ?? i.horizon, owner: f['no-owner'] ? null : f.owner ?? i.owner, target_month: f['no-target-month'] ? null : f['target-month'] ?? i.target_month, external_ref: refOf(i) }); ok(save(next, 'edited', editPayload(i, next))); },
+  'initiative discovery': () => ok(save({ ...bump(find(initiatives, p0)), discovery_complete: f.complete ? { at: NOW, by: 'dan@example.com' } : null }, f.complete ? 'discovery_marked' : 'discovery_reopened', { item_type: 'initiative', complete: !!f.complete })),
   'epic show': () => ok(withLinks(find(epics, p0))),
   'epic findings': () => { const e = find(epics, p0); ok(findingsOf(e, [e.initiative], all(stories, 'story').filter((x) => x.epic === e.key).length)); },
   'epic ls': () => ok(all(epics, 'epic').filter((e) => !f.initiative || e.initiative === f.initiative)),
   'epic create': () => { const brief = startingBrief('epic'); ok(mint((id) => epic(`GRA-${id}`, f.title, { brief, initiative: f.initiative || null, external_ref: f['external-ref'] || null }), 'epic')); },
-  'epic edit': () => { const e = find(epics, p0); ok(save({ ...bump(e), brief: f.brief ?? e.brief, title: f.title ?? e.title, initiative: f['no-initiative'] ? null : f.initiative ?? e.initiative, external_ref: refOf(e) })); },
-  'epic discovery': () => ok(save({ ...bump(find(epics, p0)), discovery_complete: f.complete ? { at: NOW, by: 'dan@example.com' } : null })),
+  'epic edit': () => { const e = find(epics, p0); const next = ({ ...bump(e), brief: f.brief ?? e.brief, title: f.title ?? e.title, initiative: f['no-initiative'] ? null : f.initiative ?? e.initiative, external_ref: refOf(e) }); ok(save(next, 'edited', editPayload(e, next))); },
+  'epic discovery': () => ok(save({ ...bump(find(epics, p0)), discovery_complete: f.complete ? { at: NOW, by: 'dan@example.com' } : null }, f.complete ? 'discovery_marked' : 'discovery_reopened', { item_type: 'epic', complete: !!f.complete })),
   // --initiative (GRA-67): every decision on the initiative, on its epics and on their stories.
   'decision ls': () => {
     const under = (key) => {
@@ -1203,7 +1218,7 @@ const activityOf = (table, entityType) => {
     const make = (name, build) => withState((st) => {
       const k = `plan:${id}:${name}`;
       const created = !(k in st.creates);
-      if (created) { st.creates[k] = build(st.next++); if (st.creates[k].key) (st.items ||= {})[st.creates[k].key] = st.creates[k]; }
+      if (created) { st.creates[k] = build(st.next++); if (st.creates[k].key) { (st.items ||= {})[st.creates[k].key] = st.creates[k]; logCreated(st, st.creates[k]); } }
       return { made: st.creates[k], created };
     });
     for (const x of plan.initiatives) {

@@ -928,7 +928,33 @@ test('activity is looked up at its own level, and a write appends to the history
   go(['epic', 'edit', epic, '--version', '1', '--title', 'Invoicing', '--json']);
   const rows = go(['epic', 'activity', epic, '--json']).value;
   assert.deepEqual(rows.map((e) => e.action), ['edited', 'created']);
+  assert.deepEqual(rows[0].payload, { fields: ['title'] });
   assert.deepEqual(rows[1].payload, { title: 'Billing' }, 'the creation keeps its original title');
+  // A story whose external reference is the epic's key: the story level resolves it to the story, not the epic that holds the key.
+  const story = go(['story', 'create', '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:2', '--title', 'Migrated', '--kind', 'story', '--epic', epic, '--criterion', 'c', '--external-ref', epic, '--json']).value.key;
+  const hit = go(['story', 'activity', epic, '--json']).value;
+  assert.deepEqual([hit[0].entity_key, hit[0].entity_type, hit[0].action], [story, 'story', 'created']);
+  assert.deepEqual(hit[0].payload, { title: 'Migrated', kind: 'story', external_ref: epic });
+  assert.equal(go(['epic', 'activity', epic, '--json']).value[0].entity_key, epic);
+});
+test('activity entries carry the payloads Reeve logs for moves and blocks, and a plan create is logged once', () => {
+  const log = freshLog();
+  const go = (args) => runIn(log, args).envelope;
+  go(['story', 'mv', 'GRA-43', 'in-progress', '--json']);
+  go(['story', 'mv', 'GRA-43', 'done', '--resolution', 'dropped', '--json']);
+  go(['story', 'block', 'GRA-43', '--by', 'GRA-44', '--json']);
+  go(['story', 'unblock', 'GRA-43', '--by', 'GRA-44', '--json']);
+  const rows = go(['story', 'activity', 'GRA-43', '--limit', '4', '--json']).value;
+  assert.deepEqual(rows.map((e) => [e.action, e.payload]), [
+    ['unblocked', { blocker: 'GRA-44' }], ['blocked_by', { blocker: 'GRA-44' }],
+    ['moved', { from: 'in_progress', to: 'done', resolution: 'dropped' }], ['moved', { from: 'todo', to: 'in_progress', resolution: null }]]);
+  const plan = path.join(__dirname, '..', '..', 'test', 'fixtures', 'reeve-bin', 'plan.json');
+  const applied = () => go(['apply', plan, '--json']).value.items;
+  const first = applied().find((x) => x.item === 'story' && x.created);
+  assert.ok(first, 'the plan creates a story');
+  assert.equal(applied().find((x) => x.key === first.key).created, false, 'a replay');
+  const acts = go(['story', 'activity', first.key, '--json']).value;
+  assert.deepEqual(acts.map((e) => e.action), ['created'], 'one entry, none added by the replay');
 });
 test('story show answers one story with its version, delivery, owner and criteria; an unknown key is not_found', () => {
   const r = run(['story', 'show', 'GRA-31', '--json']);

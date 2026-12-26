@@ -188,6 +188,10 @@ test('refusalProblems accepts only exit 2 with a refused envelope naming the rea
   assert.deepEqual(s.refusalProblems('interactive_only', refused(1, 'interactive_only')), ['exit 1 with a refused envelope, expected 2']);
   assert.deepEqual(s.refusalProblems('interactive_only', ok({}), 'fix it'), ['outcome ok (exit 0), expected refused interactive_only; fix it']);
   assert.deepEqual(s.refusalProblems('interactive_only', { status: 1, stdout: '', stderr: 'error: unexpected argument\n' }), ['no JSON envelope on stdout (exit 1): error: unexpected argument']);
+  // `with`: the refused reason must carry these fields (GRA-570's epic_closed names its epic)
+  const closed = (epic) => ({ status: 2, stdout: JSON.stringify({ outcome: 'refused', reasons: [{ reason: 'epic_closed', epic }], overridable: false }), stderr: '' });
+  assert.deepEqual(s.refusalProblems('epic_closed', closed('GRA-5'), '', { epic: 'GRA-5' }), []);
+  assert.deepEqual(s.refusalProblems('epic_closed', closed('GRA-9'), 'fix it', { epic: 'GRA-5' }), ['refused epic_closed without {"epic":"GRA-5"}: [{"reason":"epic_closed","epic":"GRA-9"}]; fix it']);
 });
 test('coverageProblems: a refusal case ends with --json and names its reason', () => {
   const fixture = { seed: [], entries: [], refusals: [{ argv: ['story', 'promise', 'GRA-1', '--clear'], reason: 'interactive_only' }, { argv: ['epic', 'promise', 'GRA-2', '--clear', '--json'] }] };

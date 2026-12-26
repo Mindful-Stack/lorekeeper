@@ -79,12 +79,18 @@ promises on `sprint ls` need `reeve-planner` 0.10.0 or later, against a server t
 `earlier_unfinished`; against an older planner it is empty and `sprint ls`'s active sprint lists no promises (read them
 from `sprint show`).
 Closing an epic (`epic close`, `epic reopen`, `epic ls --all` and `closed` on an epic: see *Closing an epic*) needs a
-`reeve-planner` CLI and a planner newer than 0.10.0. An older CLI answers `epic close`, `epic reopen` and `--all` with a
-usage error (an unrecognized subcommand, an unexpected argument) and drops `closed` from every epic it prints: an epic
-answer without `closed` comes from such a CLI; read it as open, tell the user to update the CLI, and go on without
-closing. An older planner has no `closed` field (this CLI then prints `closed` null on every epic), lists every epic
-whatever `--all` says, and answers `epic close` and `epic reopen` with a `not_found` error (exit 1) for an epic that
-`epic show` just read: say that the planner cannot close epics yet, and go on.
+CLI built with reeve#120 or later (still `reeve-planner` 0.10.0) and a planner running it. An older CLI answers
+`epic close` and `epic reopen` with a usage error (an unrecognized subcommand) and drops `closed` from every epic it
+prints: an epic answer without `closed` comes from such a CLI; read it as open, tell the user to update the CLI, and go
+on without closing. It answers `epic ls … --all` with a usage error (an unexpected argument): run the same read again
+without `--all`, say that closed epics cannot be shown until the CLI is updated (*Updating the CLI*), and go on with
+the open ones. It also cannot read the planner's `epic_closed` or `epic_has_open_stories` refusals: a story create, a
+story edit or an apply that a closed epic refuses answers
+`{"outcome":"error","code":"internal","message":"unknown variant `epic_closed`, expected one of …"}`, exit 1. Then
+the epic may be closed: write nothing more to it, and tell the user to update the CLI. An older planner has no
+`closed` field (this CLI then prints `closed` null on every epic), lists every epic whatever `--all` says, and answers
+`epic close` and `epic reopen` with a `not_found` error (exit 1) for an epic that `epic show` just read: say that the
+planner cannot close epics yet, and go on.
 
 ## Updating the CLI
 
@@ -186,6 +192,11 @@ stop the run or send the user to `reeve auth login` (*Brief templates*). A usage
 `-`) prints the CLI's usage text on stderr and no envelope (stdout is empty), exit 1: fix the
 command, never retry it as it was.
 
+From reeve#120 on, the CLI reads a refusal or readiness reason newer than itself as `unknown`
+(`{"reason":"unknown"}` with `--json`; "a reason this CLI does not know; update the CLI (`reeve update`)" in text):
+show those words, tell the user to update the CLI (*Updating the CLI*), and stop that step. An older CLI fails on
+such a reason instead, with an `internal` error naming the "unknown variant" (see the version notes at the top).
+
 ## Confirmation
 
 Show each write (the command and the text it carries) before running it.
@@ -286,7 +297,9 @@ when the user asks.
 its title would use (several words are searched as one phrase, case-insensitive) finds initiatives,
 epics and stories whose title, brief or description, or external reference contains them. A hit
 that covers what you were about to create is reused (say which key); show the hits you judged
-not to cover it. Run one or two searches, never one per word.
+not to cover it. Run one or two searches, never one per word. A hit carries no `closed`: read an epic
+hit with `reeve epic show <KEY> --json` before reusing it, and never reuse a closed one (see *Closing
+an epic*).
 
 `--item` names an initiative, an epic or a story by its key (a key says what it is); a decision,
 being numbered rather than keyed, takes `--decision <id>`. `--story <KEY>` is an older alias of
@@ -369,37 +382,41 @@ the board and the planner's pickers) and keeps its stories, decisions and histor
 decides* in each skill), with the resolution the user gave, and confirms first (*Confirmation*).
 
 - **Resolution.** `--resolution completed` (its work is finished), `dropped` (given up) or `merged` (its work went
-  into another epic, named by `--into <EPIC>`). `merged` needs `--into`, `--into` goes with `merged` only, and
-  `--move-stories` needs `--into`: each mistake is a usage error (exit 1, nothing sent). A merge into itself is a
-  `validation` error.
+  into another epic, named by `--into <EPIC>`). `merged` without `--into`, and `--move-stories` without `--into`,
+  are usage errors (exit 1, nothing sent). `--into` with `completed` or `dropped` is the CLI's own error, nothing
+  sent: `{"outcome":"error","code":"internal","message":"--into names the epic a merged epic went into: use it with
+  --resolution merged"}`, exit 1. A merge into itself is a `validation` error. Fix the command; never retry it as it
+  was.
 - **Open stories.** Only an epic whose stories are all done closes. Otherwise the close is refused
   `epic_has_open_stories`, naming them: show them, and finish, drop or move them only as the user says, then close
   again. A merge given `--move-stories` moves its stories that are not done into the `--into` epic instead and closes;
   `value.moved[]` names them. Done stories stay in the closed epic.
 - **Repeats.** Closing an epic again the same way (the same resolution and `--into`) answers it unchanged, so a retry
   is safe. Closing it another way is refused `epic_closed`: it has to be reopened first, which is the user's call. A
-  merge into a closed epic is refused `epic_closed`, naming that epic.
+  merge into a closed epic is refused `epic_closed`, naming that epic. A close and a reopen raise the epic's
+  `version`, so an `epic edit` holding the version read before them is a `conflict`: re-read the epic and retry.
 - **Reopening.** `reeve epic reopen <KEY> --json` clears `closed` and lists the epic again; reopening an open epic
   changes nothing. Stories a merge moved stay where they went.
 - **A closed epic takes no story.** `story create --epic` naming it, and `story edit --epic` moving a story into it,
-  are refused `epic_closed`; a story already in it stays editable. Place the work in an open epic from `epic ls`, or
-  ask the user whether to reopen the closed one.
-- **Reading closed epics.** `epic ls` lists open epics only, and so does the planner's MCP `list_epics`; `epic ls --all`
-  lists closed ones too, each with `closed` set. A closed epic is never a place to put work: list one only as context,
-  worded as *Wording the planner's answers* says.
+  are refused `epic_closed`; a story already in it stays editable. A create replayed by its idempotency key answers
+  the story it made, and an edit under a stale `--version` is a `conflict` first. Place the work in an open epic from
+  `epic ls`, or ask the user whether to reopen the closed one.
+- **Plans.** `reeve apply` refuses a plan in which a story names an existing epic that is closed: `epic_closed`
+  (exit 2), and nothing is written. Ask the user for an open epic for that story (or whether to reopen the closed
+  one), change the plan, and apply again.
+- **Reading closed epics.** `epic ls` lists open epics only, and so does the planner's MCP `list_epics`;
+  `epic ls --all` lists closed ones too, each with `closed` set. A closed epic is never a place to put work: list one
+  only as context, worded as *Wording the planner's answers* says.
 
-Neither refusal can be overridden (`overridable` is false): never retry with `--override`. A CLI built before epics
-could be closed does not know either reason: it reads one as `unknown` (`{"reason":"unknown"}` with `--json`, "a
-reason this CLI does not know; update the CLI (`reeve update`)" in text). From such a CLI, an `unknown` refusal of a
-`story create` or `story edit` naming an epic is most likely `epic_closed`: say that the epic may be closed, write
-nothing more to it, and tell the user to update the CLI (*Updating the CLI*).
+Neither refusal can be overridden (`overridable` is false): never retry with `--override`. An older CLI cannot read
+either one (see the version notes at the top).
+
 **Refusals** (exit 2), worded as:
 
 | `reason` | Words |
 |---|---|
 | `epic_has_open_stories` (with `stories`) | the epic has open stories: <stories>; finish or drop them, or merge with --resolution merged --into <EPIC> --move-stories |
-| `unknown` | a reason this CLI does not know; update the CLI (`reeve update`) |
-| `epic_closed` (with `epic`) | epic <epic> is closed; reopen it first |
+| `epic_closed` (with `epic`) | epic <epic> is closed; reopen it first. From `reeve apply`: a plan story names a closed epic, and nothing was written |
 
 ## Other flags
 
@@ -516,7 +533,10 @@ the path reads standard input. The CLI also reads YAML; the skills write JSON.
   every problem at once: a `validation` error whose message lists them, separated by `; `. This
   apply wrote nothing. Show every problem; fix what is the plan's own mistake (a name, a reference,
   a field) and apply again under the same id, at most once; content the user gave (a title, a
-  horizon, a decider, a web link's title or URL) is the user's to correct, never yours.
+  horizon, a decider, a web link's title or URL) is the user's to correct, never yours. A story
+  that names an existing epic which is closed is refused `epic_closed` (exit 2) by the same check,
+  so that apply wrote nothing either: a plan story names a closed epic; ask the user for an open
+  epic for it (or whether to reopen the closed one), then apply again (*Closing an epic*).
 - **Written piece by piece.** After the check each write commits on its own (the items, the
   decisions, the blockers, then each item link and each web link): a plan is not one transaction.
   A `validation` error that places each problem in the plan (`web link "Board" on "GRA-20": …`) is
@@ -980,7 +1000,7 @@ A decision's `reversibility` reads "one-way", "two-way" or, when null, "unclassi
 
 An epic with `closed` set reads, after its key and title, "closed: completed", "closed: dropped" or "closed: merged
 into <closed.merged_into>" by `closed.resolution`, as the CLI's own line does; add "on 26 Dec 2026 by <closed.by>"
-(from `closed.at`) when when or who matters. An epic with `closed` null is open and says nothing about it.
+(from `closed.at`) when the date or the person matters. An epic with `closed` null is open and says nothing about it.
 
 **Open** required decision: `closed` is null and `check.kind` is not `accepted`. A closed decision
 is never open, whatever its record; skills that list open decisions use this definition.
@@ -997,6 +1017,7 @@ is never open, whatever its record; skills that list open decisions use this def
 | `decision_repo_not_configured` | decision: record in an unchecked repository — #<decision_id> <title> (the record is in a repository the planner does not check yet; it is checked once that repository is configured) |
 | `decision_not_accepted` | decision: record <status> — #<decision_id> <title>; with `superseded_by`: decision: record superseded by <superseded_by>, re-point — #<decision_id> <title> |
 | `blocked_by` | in a list: blocked by <story> (<delivery>); in full: blocked by <story>: todo, not yet started by anyone (todo, no `owner`) / blocked by <story>: todo, owned by <owner> / blocked by <story>: <delivery>, owned by <owner>; it unblocks when merged, or ask its owner / blocked by <story>: <delivery>, no owner; it unblocks when merged. <delivery> is written with a space (`in_review` → in review). Without `delivery` (an older planner): blocked by <story> |
+| `unknown` | a reason this CLI does not know; update the CLI (`reeve update`) |
 
 Any other `reason` is a delivery rule; show it verbatim. A story is "ready" when `readiness.ready`
 is true, else "blocked: " and its reasons in these words.

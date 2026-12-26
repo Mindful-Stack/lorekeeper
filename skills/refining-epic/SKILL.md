@@ -57,13 +57,14 @@ single-quoted argument on one line, as the reference's Arguments section says.
    request that names no epic ("refine an epic in Reeve") asks which epic to refine and stops
    until the user answers; in a session that cannot ask, end with `Stopped: missing the epic key.`
 1. **Read.** `reeve epic show <EPIC> --json` first (keep `value.brief`, `value.version` and
-   `value.initiative`). **A closed epic stops the run here**: when `value.closed` is not null,
-   make no other read and write nothing; say "<EPIC> is closed: <words>", the words of
-   `value.closed` as the reference's *Wording the planner's answers* gives them (completed,
-   dropped, or merged into `value.closed.merged_into`), with its date and who closed it. For a
-   merged epic, offer to refine the epic it was merged into instead; reopening is the user's call
-   (`reeve epic reopen <EPIC> --json`, only when they ask for it, as the reference's *Closing an
-   epic* says). In a session that cannot ask, end with `Stopped: <EPIC> is closed.` Otherwise read
+   `value.initiative`). **A closed epic stops the run here**, in any session: when
+   `value.closed` is not null, make no other read and write nothing. Say "<EPIC> is closed:
+   <words>", the words of `value.closed` as the reference's *Wording the planner's answers*
+   gives them (completed, dropped, or merged into `value.closed.merged_into`), with its date and
+   who closed it. For a merged epic, name the epic it was merged into as the one to refine
+   instead; reopening is the user's call (`reeve epic reopen <EPIC> --json`, only when they ask
+   for it, as the reference's *Closing an epic* says). Then, as rule 2's stop does, write
+   `Stopped: <EPIC> is closed.` on its own line, and the report (step 10) follows. Otherwise read
    `reeve epic findings <EPIC> --json`, then
    `reeve initiative show <INITIATIVE> --json` only when `value.initiative` is not null (a standalone epic has no initiative: skip that read and go on
    with the epic's own context), `reeve decision ls --on <EPIC> --json`,

@@ -1506,7 +1506,6 @@ test('epic close takes a resolution, --into only with merged and --move-stories 
     [['epic', 'close', 'GRA-21', '--resolution', 'closed', '--json'], /invalid value 'closed' for '--resolution <RESOLUTION>'/],
     [['epic', 'close', 'GRA-21', '--resolution', 'merged', '--json'], /required arguments were not provided:\s+--into <EPIC>/],
     [['epic', 'close', 'GRA-21', '--resolution', 'dropped', '--move-stories', '--json'], /required arguments were not provided:\s+--into <EPIC>/],
-    [['epic', 'close', 'GRA-21', '--resolution', 'completed', '--into', 'GRA-20', '--json'], /--into names the epic a merged epic went into: use it with --resolution merged/],
     [['epic', 'close', 'GRA-21', '--resolution', 'merged', '--into', 'gra-20', '--json'], /invalid value 'gra-20' for '--into <EPIC>'/],
     [['epic', 'close', 'gra-21', '--resolution', 'dropped', '--json'], /invalid value 'gra-21' for '<KEY>'/],
     [['epic', 'reopen', '--json'], /takes 1 positional/],
@@ -1517,6 +1516,9 @@ test('epic close takes a resolution, --into only with merged and --move-stories 
     assert.deepEqual([r.status, r.stdout], [1, ''], args.join(' '));
     assert.match(r.stderr, text, args.join(' '));
   }
+  // --into with another resolution is the CLI's own `internal` error, before any request
+  const into = call(['epic', 'close', 'GRA-21', '--resolution', 'completed', '--into', 'GRA-20', '--json']);
+  assert.deepEqual([into.status, into.outcome, into.code, into.message], [1, 'error', 'internal', '--into names the epic a merged epic went into: use it with --resolution merged']);
   assert.equal(fs.existsSync(log), false, 'none of them reached the planner');
 });
 test('every epic answer carries closed (null while open); epic ls lists open epics, --all closed ones too', () => {
@@ -1528,6 +1530,7 @@ test('every epic answer carries closed (null while open); epic ls lists open epi
   assert.deepEqual(closed.value.moved, []);
   assert.deepEqual(closed.value.epic.closed, { at: closed.value.epic.closed.at, by: 'dan@example.com', resolution: 'completed', merged_into: null });
   assert.match(closed.value.epic.closed.at, /^\d{4}-\d{2}-\d{2}T/);
+  assert.deepEqual([closed.value.epic.links, closed.value.epic.web_links], [[], []], 'one epic, so it carries its links');
   assert.equal(closed.value.epic.version, 2, 'the close raises the version');
   assert.deepEqual(call(['epic', 'ls', '--json']).value.map((e) => e.key), ['GRA-20', 'GRA-22']);
   assert.deepEqual(call(['epic', 'ls', '--initiative', 'GRA-13', '--json']).value, []);
@@ -1547,7 +1550,7 @@ test('closing again the same way changes nothing; another way is refused epic_cl
   }
   const reopened = call(['epic', 'reopen', 'GRA-21', '--json']);
   assert.equal(reopened.status, 0);
-  assert.deepEqual([reopened.value.key, reopened.value.closed, reopened.value.version], ['GRA-21', null, 3]);
+  assert.deepEqual([reopened.value.key, reopened.value.closed, reopened.value.version, reopened.value.links], ['GRA-21', null, 3, []]);
   assert.deepEqual(call(['epic', 'reopen', 'GRA-21', '--json']).value.version, 3, 'reopening an open epic changes nothing');
   assert.ok(call(['epic', 'ls', '--json']).value.some((e) => e.key === 'GRA-21'));
   assert.equal(call(['epic', 'close', 'GRA-21', '--resolution', 'completed', '--json']).value.epic.closed.resolution, 'completed');
@@ -1584,4 +1587,59 @@ test('a closed epic takes no story: create and edit into it are refused epic_clo
   const version = call(['story', 'show', s.key, '--json']).value.version;
   const own = call(['story', 'edit', s.key, '--epic', 'GRA-21', '--title', 'Profile photos', '--version', String(version), '--json']);
   assert.deepEqual([own.status, own.value.title], [0, 'Profile photos']);
+});
+
+test('a merge into itself is a validation error before either key is read', () => {
+  const r = session()(['epic', 'close', 'GRA-199', '--resolution', 'merged', '--into', 'GRA-199', '--json']);
+  assert.deepEqual([r.status, r.code], [1, 'validation']);
+});
+test('a closed epic is refused epic_closed when closed another way, even as a merge into another epic', () => {
+  const call = session();
+  call(['story', 'mv', 'GRA-31', 'done', '--resolution', 'dropped', '--json']);
+  call(['story', 'mv', 'GRA-32', 'done', '--resolution', 'dropped', '--json']);
+  assert.equal(call(['epic', 'close', 'GRA-20', '--resolution', 'merged', '--into', 'GRA-21', '--json']).status, 0);
+  const r = call(['epic', 'close', 'GRA-20', '--resolution', 'merged', '--into', 'GRA-22', '--json']);
+  assert.deepEqual([r.status, r.outcome, r.reasons], [2, 'refused', [{ reason: 'epic_closed', epic: 'GRA-20' }]]);
+});
+test('closing a closed epic again the same way is a no-op even once its target has closed since', () => {
+  const call = session();
+  const first = call(['epic', 'close', 'GRA-21', '--resolution', 'merged', '--into', 'GRA-22', '--json']).value;
+  assert.equal(call(['epic', 'close', 'GRA-22', '--resolution', 'completed', '--json']).status, 0);
+  const again = call(['epic', 'close', 'GRA-21', '--resolution', 'merged', '--into', 'GRA-22', '--json']);
+  assert.equal(again.status, 0);
+  assert.deepEqual([again.value.epic.version, again.value.epic.closed, again.value.moved], [first.epic.version, first.epic.closed, []]);
+});
+test('a story create replayed by its idempotency key answers its story after the epic closed; a new key is refused', () => {
+  const call = session();
+  const args = (key) => ['story', 'create', '--epic', 'GRA-21', '--title', 'Profile photo', '--kind', 'story', '--idempotency-key', key, '--json'];
+  const made = call(args(KEY)).value;
+  call(['story', 'mv', made.key, 'done', '--resolution', 'dropped', '--json']);
+  assert.equal(call(['epic', 'close', 'GRA-21', '--resolution', 'completed', '--json']).status, 0);
+  const replay = call(args(KEY));
+  assert.deepEqual([replay.status, replay.value.key], [0, made.key]);
+  const fresh = call(args('planning-initiative:GRA-12:0a1b2c3d:9'));
+  assert.deepEqual([fresh.status, fresh.reasons], [2, [{ reason: 'epic_closed', epic: 'GRA-21' }]]);
+});
+test('a story edit into a closed epic under a stale version is a conflict before it is refused', () => {
+  const call = session();
+  call(['epic', 'close', 'GRA-21', '--resolution', 'dropped', '--json']);
+  const stale = call(['story', 'edit', 'GRA-43', '--epic', 'GRA-21', '--version', '7', '--json']);
+  assert.deepEqual([stale.status, stale.code, stale.current], [1, 'conflict', 1]);
+});
+test('apply refuses a plan story under a closed epic with epic_closed and writes nothing', () => {
+  const log = freshLog();
+  runIn(log, ['epic', 'close', 'GRA-21', '--resolution', 'dropped', '--json']);
+  const plan = { id: 'refining-epic:GRA-21:0a1b2c3d:1', epics: [{ name: 'fresh', title: 'Fresh epic' }],
+    stories: [{ name: 'a', title: 'Into the closed epic', epic: 'GRA-21', criteria: ['x'] }, { name: 'b', title: 'Into the new one', epic: 'fresh', criteria: ['y'] }] };
+  const r = applyIn(log, plan);
+  assert.deepEqual([r.status, r.outcome, r.reasons], [2, 'refused', [{ reason: 'epic_closed', epic: 'GRA-21' }]]);
+  assert.ok(!runIn(log, ['epic', 'ls', '--all', '--json']).envelope.value.some((e) => e.title === 'Fresh epic'), 'nothing was written');
+});
+test('REEVE_FAKE_CLOSED=1 seeds GRA-23, closed as merged into GRA-20 under GRA-12', () => {
+  const env = { REEVE_FAKE_CLOSED: '1' };
+  assert.ok(!run(['epic', 'ls', '--initiative', 'GRA-12', '--json'], env).envelope.value.some((e) => e.key === 'GRA-23'));
+  const all = run(['epic', 'ls', '--initiative', 'GRA-12', '--all', '--json'], env).envelope.value;
+  assert.deepEqual(all.map((e) => [e.key, e.closed && e.closed.merged_into]), [['GRA-20', null], ['GRA-23', 'GRA-20']]);
+  assert.equal(run(['epic', 'show', 'GRA-23', '--json'], env).envelope.value.closed.resolution, 'merged');
+  assert.equal(run(['epic', 'show', 'GRA-23', '--json']).envelope.code, 'not_found', 'only with the flag');
 });

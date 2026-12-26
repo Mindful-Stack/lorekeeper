@@ -408,14 +408,20 @@ function fakeProblems(entry, realEnvelope, r) {
   return problems;
 }
 
-// One side's answer to a refusal case: exit 2 and a refused envelope whose reasons name `reason`.
-// PROPERTY: an ok answer, another reason or another exit status is a problem; `fix` (the fake's) is appended to each.
-function refusalProblems(reason, r, fix = '') {
+// One side's answer to a refusal case: exit 2 and a refused envelope whose reasons name `reason`, and, when `want` (the
+// case's `with`, bound on that side) is given, one such reason carries each of its fields with that value.
+// PROPERTY: an ok answer, another reason, a reason without the wanted field values or another exit status is a problem;
+// `fix` (the fake's) is appended to each.
+function refusalProblems(reason, r, fix = '', want = {}) {
   const env = envelopeOf(r.stdout);
   const tail = fix ? `; ${fix}` : '';
   if (!env) return [`no JSON envelope on stdout (exit ${r.status}): ${firstLine(r.stderr)}${tail}`];
   const reasons = (env.reasons || []).map((x) => x && x.reason);
   if (env.outcome !== 'refused' || !reasons.includes(reason)) return [`outcome ${env.outcome} (exit ${r.status})${reasons.length ? ` ${reasons.join(', ')}` : ''}, expected refused ${reason}${tail}`];
+  const fields = Object.entries(want);
+  if (fields.length && !(env.reasons || []).some((x) => x && x.reason === reason && fields.every(([k, v]) => x[k] === v))) {
+    return [`refused ${reason} without ${JSON.stringify(want)}: ${JSON.stringify(env.reasons)}${tail}`];
+  }
   if (r.status !== 2) return [`exit ${r.status} with a refused envelope, expected 2${tail}`];
   return [];
 }
@@ -507,13 +513,16 @@ function runSmoke({ fixture, real, fake, scope, fakeScope = {}, expect = true, o
     let ran = 0;
     let rArgv;
     let fArgv;
-    try { rArgv = bind(x.argv, scopes.real); fArgv = bind(x.argv, scopes.fake); } catch (e) { results.push({ row, problems: [e.message], ran }); return; }
+    let rWant;
+    let fWant;
+    const wantOn = (scope) => Object.fromEntries(Object.entries(x.with || {}).map(([k, v]) => [k, boundValue(v, scope)]));
+    try { rArgv = bind(x.argv, scopes.real); fArgv = bind(x.argv, scopes.fake); rWant = wantOn(scopes.real); fWant = wantOn(scopes.fake); } catch (e) { results.push({ row, problems: [e.message], ran }); return; }
     const r = run(real, rArgv);
     const f = run(fake, fArgv);
     record(`refusal-${String(i + 1).padStart(2, '0')}-${x.argv.slice(0, 2).join('-')}`, { refusal: x, real: { argv: rArgv, ...r }, fake: { argv: fArgv, ...f } });
     if (envelopeOf(r.stdout)) ran += 1;
-    problems.push(...refusalProblems(x.reason, r).map((p) => `real: ${p}`));
-    problems.push(...refusalProblems(x.reason, f, FIX_FAKE).map((p) => `fake: ${p}`));
+    problems.push(...refusalProblems(x.reason, r, '', rWant).map((p) => `real: ${p}`));
+    problems.push(...refusalProblems(x.reason, f, FIX_FAKE, fWant).map((p) => `fake: ${p}`));
     results.push({ row, problems, ran });
   });
   return results;

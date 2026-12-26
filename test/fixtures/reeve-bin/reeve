@@ -482,6 +482,8 @@ const save = (item, action, payload) => withState((st) => {
   if (action) logActivity(st, item, action, payload);
   return item;
 });
+// The item a key names in a state, for an entry logged on it.
+const itemIn = (st, k) => (st.items || {})[k] || initiatives[k] || epics[k] || stories[k];
 // A create's entry: `imported` for a migrated story that starts past todo, else `created`; the key is logged once, on the first creation.
 const logCreated = (st, item) => {
   const ref = item.external_ref ? { external_ref: item.external_ref } : {};
@@ -498,7 +500,7 @@ const editPayload = (before, after) => {
   }
   if (kindOf(before) === 'story') {
     // Every changed field in Reeve's order; only an epic change carries values, the epic left and joined (null for none).
-    const fields = ['title', 'description', 'kind', 'epic', 'criteria', 'owner', 'labels'].filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null));
+    const fields = ['title', 'description', 'kind', 'epic', 'criteria', 'owner', 'labels', 'rank'].filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null));
     if (fields.length) p.fields = fields;
     if (fields.includes('epic')) { p.from = { epic: before.epic ?? null }; p.to = { epic: after.epic ?? null }; }
   }
@@ -587,7 +589,7 @@ const stored = (from, type, to) => (type === 'relates_to' && to < from ? [to, fr
 const addLink = (st, a, type, b) => {
   const [from, to] = stored(a, type, b);
   const created = !(st.links ||= []).some((l) => l.from === from && l.type === type && l.to === to);
-  if (created) st.links.push({ from, type, to });
+  if (created) { st.links.push({ from, type, to }); for (const k of [from, to]) logActivity(st, itemIn(st, k), 'item_link_added', { type, from, to }); }
   return { from, type, to, created };
 };
 // A URL the item has under the same title is a repeat; under another title the add is refused (`other`: that title).
@@ -597,6 +599,7 @@ const addWeb = (st, key, title, url) => {
   if (had) return had.title === title ? { link: had, created: false, list } : { other: had.title };
   const link = { id: (st.next_web = (st.next_web || 0) + 1), title, url };
   list.push(link);
+  logActivity(st, itemIn(st, key), 'web_link_added', { id: link.id, title, url });
   return { link, created: true, list };
 };
 const WEB_TITLE = "a web link's title must be 1 to 200 characters on one line, with no tab or other control character";
@@ -980,13 +983,20 @@ const activityOf = (table, entityType) => {
     const x = anyItem(p0);
     if ('url' in f) {
       const url = webUrl(f.url) || f.url.trim();
-      ok(withState((st) => ((st.web ||= {})[x.key] = webLinksOf(x.key, st).filter((w) => w.url !== url))));
+      ok(withState((st) => {
+        const gone = webLinksOf(x.key, st).filter((w) => w.url === url);
+        for (const w of gone) logActivity(st, itemIn(st, x.key), 'web_link_removed', { id: w.id, title: w.title, url: w.url });
+        return ((st.web ||= {})[x.key] = webLinksOf(x.key, st).filter((w) => w.url !== url));
+      }));
     }
     const type = LINK_NAMES[pos[1]];
     const o = anyItem(pos[2]);
     if (o.key === x.key) error('validation', SELF_LINK); // the planner builds the item link before it removes it
     const [from, to] = stored(x.key, type, o.key);
-    ok(linksOf(x.key, withState((st) => { st.links = (st.links || []).filter((l) => !(l.from === from && l.type === type && l.to === to)); return st; })));
+    ok(linksOf(x.key, withState((st) => {
+      if ((st.links || []).some((l) => l.from === from && l.type === type && l.to === to)) for (const k of [from, to]) logActivity(st, itemIn(st, k), 'item_link_removed', { type, from, to });
+      st.links = (st.links || []).filter((l) => !(l.from === from && l.type === type && l.to === to)); return st;
+    })));
   },
   'story ls': () => ok(page(all(stories, 'story').map(withPromise).filter((s) => (f.untriaged ? !s.epic && s.delivery !== 'done' : !f.epic || s.epic === f.epic))
     .filter((s) => (!f.owner || s.owner === f.owner) && (!f.mine || s.owner === 'dan@example.com') && (!f.delivery || s.delivery === f.delivery.replace('-', '_')) && (!f.label || s.labels.includes(f.label)))
@@ -1007,7 +1017,7 @@ const activityOf = (table, entityType) => {
       emit({ outcome: 'refused', overridable: true, reasons: readinessOf(s).reasons }, 2);
     if (to === 'done' && !['completed', 'dropped'].includes(f.resolution)) error('validation', 'moving to done needs --resolution completed or dropped');
     const owner = s.owner ?? (active(to) ? 'dan@example.com' : null); // the planner's rule; dan is auth status's email
-    ok(save({ ...(f.version ? bump(s) : { ...s, version: s.version + 1 }), delivery: to, resolution: to === 'done' ? f.resolution : null, owner }, 'moved', { from: s.delivery, to, resolution: to === 'done' ? f.resolution : null }));
+    ok(save({ ...(f.version ? bump(s) : { ...s, version: s.version + 1 }), delivery: to, resolution: to === 'done' ? f.resolution : null, owner }, 'moved', { from: s.delivery, to, resolution: to === 'done' ? f.resolution : null, ...(owner !== s.owner ? { owner } : {}) }));
   },
   // Stories with a like title, most alike first: text 8 to 200 characters (several words are one text), --limit 1 to 10 (default 5), open ones and done ones.
   'story similar': () => {
@@ -1019,7 +1029,7 @@ const activityOf = (table, entityType) => {
     const score = (x) => words.filter((w) => x.title.toLowerCase().includes(w)).length; // most alike first, as the planner orders by similarity
     ok(all(stories, 'story').filter((x) => score(x) > 0).sort((a, b) => score(b) - score(a)).slice(0, n).map((x) => ({ key: x.key, kind: x.kind, title: x.title, epic: x.epic, delivery: x.delivery, resolution: x.resolution })));
   },
-  'story edit': () => { const s = find(stories, p0); const next = ({ ...bump(s), title: f.title ?? s.title, kind: f.kind ?? s.kind, epic: f['no-epic'] ? null : f.epic ?? s.epic, owner: f['no-owner'] ? null : f.owner ?? s.owner, external_ref: refOf(s), description: f.description ?? s.description,
+  'story edit': () => { const s = find(stories, p0); const next = ({ ...bump(s), title: f.title ?? s.title, kind: f.kind ?? s.kind, epic: f['no-epic'] ? null : f.epic ?? s.epic, owner: f['no-owner'] ? null : f.owner ?? s.owner, external_ref: refOf(s), rank: f.rank === undefined ? s.rank : Number(f.rank), description: f.description ?? s.description,
     criteria: f.criterion ? f.criterion.map((text, i) => ({ text, done: !!(s.criteria[i] && s.criteria[i].text === text && s.criteria[i].done) })) : s.criteria,
     labels: [...new Set([...s.labels, ...(f['add-label'] || [])])].filter((l) => !(f['remove-label'] || []).includes(l)) });
     ok(save(next, 'edited', editPayload(s, next))); },
@@ -1249,7 +1259,7 @@ const activityOf = (table, entityType) => {
       const [sk, bk] = [resolve(b.story, 'story'), resolve(b.blocked_by, 'story')];
       const s = (st.items || {})[sk] || stories[sk];
       const created = !s.blocked_by.includes(bk);
-      if (created) (st.items ||= {})[sk] = { ...s, blocked_by: [...s.blocked_by, bk] };
+      if (created) { (st.items ||= {})[sk] = { ...s, blocked_by: [...s.blocked_by, bk] }; logActivity(st, s, 'blocked_by', { blocker: bk }); }
       return { story: sk, blocked_by: bk, created };
     }));
     // Each item link and web link is its own write, after the items exist; one that is there answers `created` false.

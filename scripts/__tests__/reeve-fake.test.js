@@ -947,7 +947,7 @@ test('activity entries carry the payloads Reeve logs for moves and blocks, and a
   const rows = go(['story', 'activity', 'GRA-43', '--limit', '4', '--json']).value;
   assert.deepEqual(rows.map((e) => [e.action, e.payload]), [
     ['unblocked', { blocker: 'GRA-44' }], ['blocked_by', { blocker: 'GRA-44' }],
-    ['moved', { from: 'in_progress', to: 'done', resolution: 'dropped' }], ['moved', { from: 'todo', to: 'in_progress', resolution: null }]]);
+    ['moved', { from: 'in_progress', to: 'done', resolution: 'dropped' }], ['moved', { from: 'todo', to: 'in_progress', resolution: null, owner: 'dan@example.com' }]]);
   go(['story', 'edit', 'GRA-31', '--version', '1', '--title', 'Renamed', '--epic', 'GRA-21', '--json']);
   assert.deepEqual(go(['story', 'activity', 'GRA-31', '--limit', '1', '--json']).value[0].payload,
     { fields: ['title', 'epic'], from: { epic: 'GRA-20' }, to: { epic: 'GRA-21' } }, 'a retitle and an epic change');
@@ -958,8 +958,24 @@ test('activity entries carry the payloads Reeve logs for moves and blocks, and a
   const first = applied().find((x) => x.item === 'story' && x.created);
   assert.ok(first, 'the plan creates a story');
   assert.equal(applied().find((x) => x.key === first.key).created, false, 'a replay');
-  const acts = go(['story', 'activity', first.key, '--json']).value;
-  assert.deepEqual(acts.map((e) => e.action), ['created'], 'one entry, none added by the replay');
+  const feed = () => go(['story', 'activity', first.key, '--json']).value;
+  const once = feed();
+  assert.deepEqual(once.map((e) => e.action), ['item_link_added', 'blocked_by', 'created'], 'the plan\'s create, block and link');
+  assert.deepEqual(once[0].payload, { type: 'follows', from: first.key, to: once[1].payload.blocker });
+  assert.deepEqual(once[1].payload, { blocker: once[0].payload.to });
+  applied();
+  assert.deepEqual(feed(), once, 'the replay adds nothing');
+  // A web link, added by a plan or by link add, is one entry; removing it is another with the same fields.
+  go(['link', 'add', first.key, '--url', 'https://example.com/x', '--title', 'X', '--json']);
+  go(['link', 'rm', first.key, '--url', 'https://example.com/x', '--json']);
+  assert.deepEqual(feed().slice(0, 2).map((e) => [e.action, Object.keys(e.payload)]), [['web_link_removed', ['id', 'title', 'url']], ['web_link_added', ['id', 'title', 'url']]]);
+  go(['link', 'rm', first.key, 'follows', once[0].payload.to, '--json']);
+  assert.equal(feed()[0].action, 'item_link_removed');
+  // A rank is a field of its own: the edit persists it and names it.
+  const log2 = freshLog();
+  const edit = runIn(log2, ['story', 'edit', 'GRA-31', '--version', '1', '--rank', '17', '--json']).envelope;
+  assert.equal(edit.value.rank, 17);
+  assert.deepEqual(runIn(log2, ['story', 'activity', 'GRA-31', '--limit', '1', '--json']).envelope.value[0].payload, { fields: ['rank'] });
 });
 test('story show answers one story with its version, delivery, owner and criteria; an unknown key is not_found', () => {
   const r = run(['story', 'show', 'GRA-31', '--json']);

@@ -514,7 +514,7 @@ An item moved by hand from another tracker records the key it came from (a Jira 
 - Set once on an item that has none: `reeve initiative edit <KEY> --version <v> --external-ref <ref> --json`,
   `reeve epic edit <KEY> --version <v> --external-ref <ref> --json`,
   `reeve story edit <KEY> --version <v> --external-ref <ref> --json`. The same value again is a
-  no-op; a different one is refused: the reference cannot be changed once set.
+  no-op; a different one is a validation error: the reference cannot be changed once set.
 - A reference names at most one item across initiatives, epics and stories, must look like a key
   (`PIB-30`) and must not be in this planner's own key space (a `GRA-` key on a `GRA` planner is
   refused). Show the refusal's reasons; never retry with another value.

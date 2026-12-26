@@ -893,6 +893,15 @@ test('story mv done --resolution completed is refused from a state without activ
   }
   assert.equal(runIn(log, ['story', 'mv', 'GRA-31', 'done', '--resolution', 'dropped', '--json']).status, 0, 'dropped from todo stays allowed');
 });
+test('story mv to the state a story is in answers it unchanged, without a version bump', () => {
+  const log = freshLog();
+  const first = runIn(log, ['story', 'mv', 'GRA-43', 'in-progress', '--json']).envelope.value;
+  const second = runIn(log, ['story', 'mv', 'GRA-43', 'in-progress', '--json']).envelope.value;
+  assert.deepEqual([second.delivery, second.version], ['in_progress', first.version]);
+  runIn(log, ['story', 'mv', 'GRA-43', 'done', '--resolution', 'dropped', '--json']);
+  const done = runIn(log, ['story', 'mv', 'GRA-43', 'done', '--json']);
+  assert.deepEqual([done.status, done.envelope.value.resolution], [0, 'dropped'], 'done to done naming no resolution');
+});
 test('story mv checks --version before the move rules, as the planner does', () => {
   const log = freshLog();
   const stale = runIn(log, ['story', 'mv', 'GRA-45', 'done', '--resolution', 'completed', '--version', '99', '--json']);

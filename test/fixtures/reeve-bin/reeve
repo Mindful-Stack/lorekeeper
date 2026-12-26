@@ -425,7 +425,7 @@ const find = (table, key) => itemsOf()[key] || table[key]
 // --external-ref is set once: the same value again is a no-op, another value is refused.
 const refOf = (item) => {
   if (f['external-ref'] === undefined) return item.external_ref ?? null;
-  if (item.external_ref && item.external_ref !== f['external-ref']) emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'external_ref_already_set' }] }, 2);
+  if (item.external_ref && item.external_ref !== f['external-ref']) error('validation', `${item.key} already has external reference ${item.external_ref}; it cannot be changed`);
   return f['external-ref'];
 };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
@@ -769,6 +769,7 @@ if (['story create', 'story edit', 'epic create', 'epic edit'].includes(cmd)) {
 }
 logCall(); // valid: the call reached the planner (a refusal below is the planner's answer)
 if (process.env.REEVE_FAKE_SIGNIN === 'expired' && cmd !== 'auth status' && cmd !== 'update') error('unauthenticated', 'the session has expired; run `reeve auth login`');
+// Left without `overridable`: an older server's refusal, so skills show the reasons and offer no override.
 if (process.env.REEVE_FAKE_REFUSE && cmd.includes(process.env.REEVE_FAKE_REFUSE)) emit({ outcome: 'refused', reasons: [{ reason: 'no_criteria' }] }, 2);
 // A story's owner must be an allowed user (GRA-69); nobody@example.com stands for one who is not.
 if ((cmd === 'story create' || cmd === 'story edit') && f.owner === NOT_ALLOWED) error('validation', `owner ${f.owner} is not an allowed user`);
@@ -947,12 +948,13 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const to = pos[1].replace('-', '_'); // the CLI argument is kebab, the stored delivery snake_case like the planner's
     // The planner checks the version first (handler/moves.rs: a conflict, exit 1), then the move rules.
     if (f.version !== undefined && Number(f.version) !== s.version) error('conflict', `${s.key} is at version ${s.version}, not ${f.version}`, { current: s.version });
+    // A move to the story's current state is the planner's Moved::Unchanged: the story as it is, no version bump
+    // (done to done too, unless it names another resolution).
+    if (to === s.delivery && (to !== 'done' || !f.resolution || f.resolution === s.resolution)) ok(s);
     // Only REEVE_FAKE_BLOCKED refuses: seeded stories are often not ready (untriaged), and scenarios start them.
     if (process.env.REEVE_FAKE_BLOCKED === s.key && active(to) && !active(s.delivery))
       emit({ outcome: 'refused', overridable: true, reasons: readinessOf(s).reasons }, 2);
     if (to === 'done' && !['completed', 'dropped'].includes(f.resolution)) error('validation', 'moving to done needs --resolution completed or dropped');
-    // The same resolution again on a done story is the planner's Moved::Unchanged: the story as it is, no version bump.
-    if (to === 'done' && s.delivery === 'done' && s.resolution === f.resolution) ok(s);
     // kb/ADR-0002 R4: completed only from active work (items.rs CompletedNeedsActiveOrigin). A delivery rule no override
     // gets past, so `overridable: false`, as the CLI's `finish` writes it on every refusal.
     if (to === 'done' && f.resolution === 'completed' && !active(s.delivery))

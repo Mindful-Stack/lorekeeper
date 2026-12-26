@@ -152,7 +152,7 @@
       "types": { "value.key": "string", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number" },
       "checks": [
         { "at": "value.criteria[]", "all": { "done": true } },
-        { "at": "value", "none": { "version": "{{story.version}}" } }
+        { "at": "value", "some": { "version": "{{story.version+1}}" } }
       ]
     },
     {
@@ -175,7 +175,7 @@
       "checks": [
         { "at": "value.criteria[]", "some": { "text": "It is seeded", "done": true } },
         { "at": "value.criteria[]", "some": { "text": "It is verified", "done": false } },
-        { "at": "value", "none": { "version": "{{ticked.version}}" } }
+        { "at": "value", "some": { "version": "{{ticked.version+1}}" } }
       ]
     },
     {
@@ -316,9 +316,7 @@
       "types": { "value[].story.criteria[].text": "string", "value[].story.criteria[].done": "boolean", "value[].story.key": "string", "value[].readiness.ready": "boolean", "value[].story.goals[].id": "number", "value[].story.goals[].outcome": "string", "value[].story.goals[].via": "string" },
       "may_be_empty": ["value[].story.criteria[]"],
       "checks": [
-        { "at": "value[]", "some": { "story.key": "{{story.key}}", "story.version": "{{unticked.version}}" } },
-        { "at": "value[].story.criteria[]", "some": { "text": "It is seeded", "done": true } },
-        { "at": "value[].story.criteria[]", "some": { "text": "It is verified", "done": false } }
+        { "at": "value[].story", "some": { "key": "{{story.key}}", "version": "{{unticked.version}}", "criteria.0.text": "It is seeded", "criteria.0.done": true, "criteria.1.text": "It is verified", "criteria.1.done": false } }
       ]
     },
     {

@@ -361,7 +361,7 @@ Use the planner only when the detector (*Detection*) printed `present` and `sign
 is the signed-in user. Without them, make no moves and say nothing about them (kb/ADR-0005 R1).
 
 **Read before moving.** `reeve story context <KEY> --json` gives `value.story.delivery`, `.owner`
-and `.version`; every move passes that `.version` as `--version <n>`, so a story changed meanwhile
+and `.version`; every move passes that `.version` as `--version <n>` (after a criteria write that succeeded, the write's `.version` instead: *Verifying criteria*), so a story changed meanwhile
 (moved to done by someone else, say) conflicts instead of being dragged back. Order: `todo`, `in_progress`, `in_review`, `testing`, `done`. The command arguments are
 written with a hyphen (`in-progress`, `in-review`), the stored `delivery` with an underscore
 (`in_progress`, `in_review`). A story already at or past the target is left where it is and

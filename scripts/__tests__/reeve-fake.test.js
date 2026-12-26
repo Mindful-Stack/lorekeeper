@@ -1591,3 +1591,8 @@ test('REEVE_FAKE_QA: GRA-47 and GRA-31 are merged, owned by the signed-in user, 
     assert.deepEqual([v.delivery, v.owner, v.criteria.length], ['testing', 'dan@example.com', 2], k);
   }
 });
+test('the log spells the global --json last, wherever the call put it', () => {
+  const r = run(['--json', 'story', 'ls', '--epic', 'GRA-20']);
+  assert.equal(r.log, 'story ls --epic GRA-20 --json\n');
+  assert.equal(run(['story', '--json', 'check', 'GRA-31', '1']).log, 'story check GRA-31 1 --json\n');
+});

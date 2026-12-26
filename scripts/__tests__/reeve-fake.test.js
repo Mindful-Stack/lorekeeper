@@ -1012,6 +1012,17 @@ test('--external-ref is checked where the planner checks it: after sign-in, the 
     + 'story "s": the title is required; story "s": external_ref "bad" is not a reference like JPD-77; '
     + 'story "s": delivery done is the importer\'s (it needs a resolution); a plan takes todo, in_progress, in_review or testing', 'each item\'s errors together, the title first');
 });
+test('initiative create checks --external-ref before --horizon, and a replay checks neither, as the planner does', () => {
+  const log = freshLog();
+  const key = 'planning-initiative:GRA-12:0a1b2c3d:7';
+  const both = runIn(log, ['initiative', 'create', '--title', 'T', '--horizon', 'Bogus', '--external-ref', 'invalid', '--idempotency-key', key, '--json']);
+  assert.deepEqual([both.status, both.envelope.message], [1, 'external_ref "invalid" is not a reference like JPD-77'], 'claim_ref before Initiative::new');
+  const horizon = runIn(log, ['initiative', 'create', '--title', 'T', '--horizon', 'Bogus', '--idempotency-key', key, '--json']);
+  assert.deepEqual([horizon.status, horizon.envelope.message], [1, 'horizon Bogus is not one of the configured buckets']);
+  const made = runIn(log, ['initiative', 'create', '--title', 'T', '--horizon', 'Now', '--idempotency-key', key, '--json']).envelope.value;
+  const replay = runIn(log, ['initiative', 'create', '--title', 'T', '--horizon', 'Bogus', '--external-ref', 'invalid', '--idempotency-key', key, '--json']);
+  assert.deepEqual([replay.status, replay.envelope.value.key], [0, made.key], 'a replay answers the item it made');
+});
 test('blocked_by: a blocker in review owned by someone else refuses a start, with its delivery and owner', () => {
   const log = freshLog();
   const env = { REEVE_FAKE_BLOCKED: 'GRA-43' };

@@ -982,7 +982,7 @@ test('--external-ref is checked as the planner checks it, on create, edit and ap
   assert.deepEqual([again.status, again.envelope.value.external_ref], [0, 'PIB-77'], 'the same padded reference on edit is a no-op');
   const bad = [['invalid', 'external_ref "invalid" is not a reference like JPD-77'], ['GRA-99', 'external_ref "GRA-99" is in this instance\'s own key space (GRA-)'], ['  ', 'external_ref must be 1..=200 characters'], [`A-${'1'.repeat(199)}`, 'external_ref must be 1..=200 characters']];
   for (const [ref, message] of bad) {
-    for (const argv of [['story', 'edit', 'GRA-45', '--version', '1'], ['epic', 'edit', 'GRA-20', '--version', '1'], ['initiative', 'edit', 'GRA-13', '--version', '1'],
+    for (const argv of [['story', 'edit', 'GRA-45', '--version', '1'], ['epic', 'edit', 'GRA-20', '--version', '2'], ['initiative', 'edit', 'GRA-13', '--version', '1'],
       ['story', 'create', '--title', 'T', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:2'], ['epic', 'create', '--title', 'T', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:3'],
       ['initiative', 'create', '--title', 'T', '--horizon', 'Now', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:4']]) {
       const r = runIn(log, [...argv, '--external-ref', ref, '--json']);
@@ -993,6 +993,24 @@ test('--external-ref is checked as the planner checks it, on create, edit and ap
   assert.equal(plan.message, 'initiative "i": external_ref "invalid" is not a reference like JPD-77; epic "e": external_ref "GRA-99" is in this instance\'s own key space (GRA-); story "s": external_ref must be 1..=200 characters');
   const trimmed = applyIn(log, { id: 'q', stories: [{ name: 's', title: 'S', external_ref: ' PIB-78 ' }] });
   assert.equal(runIn(log, ['story', 'show', trimmed.value.items[0].key, '--json']).envelope.value.external_ref, 'PIB-78', 'a plan stores it trimmed');
+});
+test('--external-ref is checked where the planner checks it: after sign-in, the version and a create replay', () => {
+  const log = freshLog();
+  const stale = runIn(log, ['story', 'edit', 'GRA-45', '--version', '99', '--external-ref', 'invalid', '--json']);
+  assert.deepEqual([stale.status, stale.envelope.code], [1, 'conflict'], 'the version first');
+  const expired = runIn(log, ['story', 'edit', 'GRA-45', '--version', '1', '--external-ref', 'invalid', '--json'], { REEVE_FAKE_SIGNIN: 'expired' });
+  assert.deepEqual([expired.status, expired.envelope.code], [2, 'unauthenticated'], 'sign-in first on an edit');
+  const expiredCreate = runIn(log, ['story', 'create', '--title', 'T', '--external-ref', 'invalid', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:5', '--json'], { REEVE_FAKE_SIGNIN: 'expired' });
+  assert.deepEqual([expiredCreate.status, expiredCreate.envelope.code], [2, 'unauthenticated'], 'sign-in first on a create');
+  const key = 'refining-epic:GRA-20:0a1b2c3d:6';
+  const made = runIn(log, ['story', 'create', '--title', 'Replayed', '--idempotency-key', key, '--json']).envelope.value;
+  const replay = runIn(log, ['story', 'create', '--title', 'Replayed', '--external-ref', 'invalid', '--idempotency-key', key, '--json']);
+  assert.deepEqual([replay.status, replay.envelope.value.key, replay.envelope.value.external_ref], [0, made.key, null], 'a replay answers the item it made');
+  const plan = applyIn(log, { id: 'p', initiatives: [{ name: 'i', title: ' ', horizon: 'Now', external_ref: 'bad' }], epics: [{ name: 'e', title: ' ', external_ref: 'bad' }], stories: [{ name: 's', title: ' ', external_ref: 'bad', delivery: 'done' }] });
+  assert.equal(plan.message, 'initiative "i": the title is required; initiative "i": external_ref "bad" is not a reference like JPD-77; '
+    + 'epic "e": the title is required; epic "e": external_ref "bad" is not a reference like JPD-77; '
+    + 'story "s": the title is required; story "s": external_ref "bad" is not a reference like JPD-77; '
+    + 'story "s": delivery done is the importer\'s (it needs a resolution); a plan takes todo, in_progress, in_review or testing', 'each item\'s errors together, the title first');
 });
 test('blocked_by: a blocker in review owned by someone else refuses a start, with its delivery and owner', () => {
   const log = freshLog();

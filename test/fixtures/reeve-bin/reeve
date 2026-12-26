@@ -77,7 +77,8 @@ const log = process.env.REEVE_FAKE_LOG;
 // Logged only once the call passed validation, so a malformed call never satisfies a log expectation.
 // `apply` logs the plan it read after its argv, as compact JSON, so a scenario can see what the plan carried.
 let logged = () => argv.join(' ');
-const logCall = () => { if (log) fs.appendFileSync(log, logged().replace(/[\r\n\u2028\u2029\u0085]+/g, ' ') + '\n'); };
+let unlogged = false; // a guessed key the planner answers later in its order: still never logged
+const logCall = () => { if (log && !unlogged) fs.appendFileSync(log, logged().replace(/[\r\n\u2028\u2029\u0085]+/g, ' ') + '\n'); };
 
 // Per-run state next to the log: { next, creates: { <idempotency key>: <response value> } (an item create's under
 // `<level> <idempotency key>`, `createKey`),
@@ -849,8 +850,11 @@ const findingsOf = (item, ancestors, storyCount) => {
 // key never satisfies a log expectation.
 if (['story create', 'story edit', 'epic create', 'epic edit'].includes(cmd)) {
   // Resolved at its level, by key and then by external reference (handler/mod.rs `resolve`), and sent on as its key.
-  // An epic edit's current-prefix parent is left to the edit, which checks it after the template and the version.
-  for (const flag of ['epic', 'initiative']) if (f[flag] !== undefined && !(cmd === 'epic edit' && flag === 'initiative' && /^GRA-[0-9]+$/.test(f[flag]))) f[flag] = (resolveRef(f[flag], flag) || error('not_found', `no ${flag} ${f[flag]}`)).key;
+  // An epic edit's parent that is a native key (the current prefix, 1 to i64::MAX without a leading zero, reeve-protocol
+  // ids.rs) is left to the edit, which checks it after the template and the version; one that names nothing is not logged.
+  const native = (ref) => /^GRA-[1-9][0-9]*$/.test(ref) && BigInt(ref.slice(4)) <= 9223372036854775807n;
+  if (cmd === 'epic edit' && f.initiative !== undefined && native(f.initiative)) unlogged = !resolveRef(f.initiative, 'initiative');
+  for (const flag of ['epic', 'initiative']) if (f[flag] !== undefined && !(cmd === 'epic edit' && flag === 'initiative' && native(f[flag]))) f[flag] = (resolveRef(f[flag], flag) || error('not_found', `no ${flag} ${f[flag]}`)).key;
 }
 logCall(); // valid: the call reached the planner (a refusal below is the planner's answer)
 if (process.env.REEVE_FAKE_SIGNIN === 'expired' && cmd !== 'auth status' && cmd !== 'update') error('unauthenticated', 'the session has expired; run `reeve auth login`');

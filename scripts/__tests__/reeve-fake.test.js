@@ -153,6 +153,13 @@ test('a write naming an epic or initiative nobody created is not_found and not l
   const e = run(['epic', 'create', '--initiative', 'GRA-150', '--title', 'A', '--idempotency-key', KEY, '--json']);
   assert.deepEqual([e.status, e.envelope.code, e.log], [1, 'not_found', '']);
   assert.equal(run(['epic', 'show', 'GRA-150', '--json']).envelope.code, 'not_found');
+  // an epic edit's missing parent is answered after the template and the version, and still never logged
+  for (const extra of [[], ['--template', 'Nobody'], ['--version', '9']]) {
+    const args = ['epic', 'edit', 'GRA-20', '--version', '2', '--initiative', 'GRA-9999', ...extra, '--json'];
+    const ed = run(extra[0] === '--version' ? [...args.slice(0, 3), ...args.slice(5)] : args);
+    assert.equal(ed.log, '', `${extra.join(' ')}: not logged`);
+    assert.equal(ed.status, 1, extra.join(' '));
+  }
 });
 test('readiness is derived for every story in the planner\'s order; story mv exists so a delivery change is logged', () => {
   const listed = run(['story', 'ls', '--epic', 'GRA-20', '--json']).envelope.value;
@@ -1691,6 +1698,13 @@ test("an epic edit checks a current-prefix parent's existence after the template
   const gone = runIn(log, editArgs('epic', epic.key, epic.version, '--template', 'Outline', '--initiative', 'GRA-9999'));
   assert.deepEqual([gone.status, gone.envelope.code], [1, 'not_found'], 'then the parent');
   unchanged(log, 'epic', epic.key, epic);
+  // only a native key defers: zero, a leading zero or a number past i64 is no key, resolved first like a reference
+  for (const ref of ['GRA-0', 'GRA-012', 'GRA-9223372036854775808']) {
+    const r = runIn(log, editArgs('epic', epic.key, epic.version, '--template', 'Nobody', '--initiative', ref));
+    assert.deepEqual([r.status, r.envelope.code], [1, 'not_found'], ref);
+  }
+  const edge = runIn(log, editArgs('epic', epic.key, epic.version, '--template', 'Nobody', '--initiative', 'GRA-9223372036854775807'));
+  assert.equal(edge.envelope.code, 'validation', 'i64::MAX is a native key: deferred');
   // an external reference is resolved before anything else: one that names no initiative is not_found, not logged
   const missing = spawnSync(fake, editArgs('epic', epic.key, epic.version, '--template', 'Nobody', '--initiative', 'PIB-404'), { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } });
   assert.equal(JSON.parse(missing.stdout).code, 'not_found');

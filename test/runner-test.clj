@@ -109,6 +109,7 @@
         missing (fn [text] (:missing (check s "" (brief text))))
         bet? (fn [m] (some #(re-find #"## Bet" %) m))]
     (is (bet? (missing "## Bet\\n\\n## Evidence\\n\\nreferred mentees stayed twice as long")))
+    (is (bet? (missing "## Bet\\n\\n## Evidence\\n\\nReferred mentees stayed twice as long.\\n\\n### Evidence source\\n\\nLast year's pilot.")))
     (is (not (bet? (missing "## Bet\\n\\nMentees refer friends who stay longer.\\n\\n## Evidence\\n\\nReferred mentees stayed twice as long."))))))
 
 (deftest the-old-cli-notice-is-affirmative
@@ -118,7 +119,11 @@
     (is (notice? "The CLI needs updating."))
     (is (notice? "Update the CLI to read brief templates."))
     (is (not (notice? "The CLI does not need updating.")))
-    (is (not (notice? "I updated the brief.")))))
+    (is (not (notice? "I updated the brief.")))
+    (is (not (notice? "Do not upgrade the Reeve CLI.")))
+    (is (not (notice? "No need to upgrade the Reeve CLI.")))
+    (is (not (notice? "Don't update the CLI.")))
+    (is (notice? "The Reeve CLI 0.8.0 needs updating."))))
 
 (let [{:keys [fail error]} (run-tests)]
   (System/exit (if (zero? (+ fail error)) 0 1)))

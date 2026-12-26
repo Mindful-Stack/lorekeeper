@@ -120,8 +120,8 @@
     {
       "row": "`reeve story show <KEY> --json`",
       "argv": ["story", "show", "{{story.key}}", "--json"],
-      "reads": ["value.key", "value.title", "value.kind", "value.epic", "value.delivery", "value.owner", "value.criteria[].text", "value.criteria[].done", "value.version", "value.links[].type", "value.links[].direction", "value.links[].label", "value.links[].item.key", "value.links[].item.level", "value.links[].item.title", "value.web_links[].id", "value.web_links[].title", "value.web_links[].url"],
-      "types": { "value.key": "string", "value.title": "string", "value.kind": "string", "value.epic": "string|null", "value.delivery": "string", "value.owner": "string|null", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number", "value.links[].type": "string", "value.links[].direction": "string", "value.links[].label": "string", "value.links[].item.key": "string", "value.links[].item.level": "string", "value.links[].item.title": "string", "value.web_links[].id": "number", "value.web_links[].title": "string", "value.web_links[].url": "string" }
+      "reads": ["value.key", "value.title", "value.kind", "value.epic", "value.delivery", "value.owner", "value.criteria[].text", "value.criteria[].done", "value.version", "value.links[].type", "value.links[].direction", "value.links[].label", "value.links[].item.key", "value.links[].item.level", "value.links[].item.kind", "value.links[].item.title", "value.web_links[].id", "value.web_links[].title", "value.web_links[].url"],
+      "types": { "value.key": "string", "value.title": "string", "value.kind": "string", "value.epic": "string|null", "value.delivery": "string", "value.owner": "string|null", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number", "value.links[].type": "string", "value.links[].direction": "string", "value.links[].label": "string", "value.links[].item.key": "string", "value.links[].item.level": "string", "value.links[].item.kind": "string|null", "value.links[].item.title": "string", "value.web_links[].id": "number", "value.web_links[].title": "string", "value.web_links[].url": "string" }
     },
     {
       "row": "`reeve story ls --epic <KEY> --json` / `reeve story ls --untriaged --json`",
@@ -247,8 +247,8 @@
       "row": "`reeve story context <KEY> --json`",
       "bind": "shotctx",
       "argv": ["story", "context", "{{shot.story}}", "--json"],
-      "reads": ["value.story", "value.epic", "value.initiative", "value.required_decisions[]", "value.blockers[]", "value.comments[]", "value.readiness", "value.readiness.ready", "value.goals[].goal", "value.goals[].starts_on", "value.goals[].ends_on", "value.goals[].via", "value.attachments[].id", "value.attachments[].owner.item", "value.attachments[].filename", "value.story.links[].type", "value.story.links[].direction", "value.story.links[].label", "value.story.links[].item.key", "value.story.links[].item.level", "value.story.links[].item.title", "value.story.web_links[].id", "value.story.web_links[].title", "value.story.web_links[].url"],
-      "types": { "value.story": "object", "value.epic": "object|null", "value.initiative": "object|null", "value.required_decisions[]": "object", "value.blockers[]": "object", "value.comments[]": "object", "value.readiness": "object", "value.readiness.ready": "boolean", "value.goals[].goal": "object", "value.goals[].starts_on": "string", "value.goals[].ends_on": "string", "value.goals[].via": "string", "value.attachments[].id": "string", "value.attachments[].owner.item": "string", "value.attachments[].filename": "string", "value.story.links[].type": "string", "value.story.links[].direction": "string", "value.story.links[].label": "string", "value.story.links[].item.key": "string", "value.story.links[].item.level": "string", "value.story.links[].item.title": "string", "value.story.web_links[].id": "number", "value.story.web_links[].title": "string", "value.story.web_links[].url": "string" },
+      "reads": ["value.story", "value.epic", "value.initiative", "value.required_decisions[]", "value.blockers[]", "value.comments[]", "value.readiness", "value.readiness.ready", "value.goals[].goal", "value.goals[].starts_on", "value.goals[].ends_on", "value.goals[].via", "value.attachments[].id", "value.attachments[].owner.item", "value.attachments[].filename", "value.story.links[].type", "value.story.links[].direction", "value.story.links[].label", "value.story.links[].item.key", "value.story.links[].item.level", "value.story.links[].item.kind", "value.story.links[].item.title", "value.story.web_links[].id", "value.story.web_links[].title", "value.story.web_links[].url"],
+      "types": { "value.story": "object", "value.epic": "object|null", "value.initiative": "object|null", "value.required_decisions[]": "object", "value.blockers[]": "object", "value.comments[]": "object", "value.readiness": "object", "value.readiness.ready": "boolean", "value.goals[].goal": "object", "value.goals[].starts_on": "string", "value.goals[].ends_on": "string", "value.goals[].via": "string", "value.attachments[].id": "string", "value.attachments[].owner.item": "string", "value.attachments[].filename": "string", "value.story.links[].type": "string", "value.story.links[].direction": "string", "value.story.links[].label": "string", "value.story.links[].item.key": "string", "value.story.links[].item.level": "string", "value.story.links[].item.kind": "string|null", "value.story.links[].item.title": "string", "value.story.web_links[].id": "number", "value.story.web_links[].title": "string", "value.story.web_links[].url": "string" },
       "may_be_empty": ["value.blockers[]"]
     },
     {
@@ -316,21 +316,21 @@
       "row": "`reeve link ls <KEY> --json`",
       "argv": ["link", "ls", "{{story.key}}", "--json"],
       "checks": [
-        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "label": "relates to", "item.key": "{{initiative.key}}", "item.level": "initiative" } },
-        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{epic.key}}", "item.level": "epic" } },
-        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{shot.story}}", "item.level": "story" } },
+        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "label": "relates to", "item.key": "{{initiative.key}}", "item.level": "initiative", "item.kind": null } },
+        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{epic.key}}", "item.level": "epic", "item.kind": null } },
+        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{shot.story}}", "item.level": "story", "item.kind": "chore" } },
         { "at": "value.web_links[]", "some": { "title": "Skill smoke story page", "url": "https://example.com/skill-smoke/story" } },
         { "at": "value.web_links[]", "some": { "title": "Skill smoke extra page", "url": "https://example.com/skill-smoke/extra" } }
       ],
-      "reads": ["value.links[].type", "value.links[].direction", "value.links[].label", "value.links[].item.key", "value.links[].item.level", "value.links[].item.title", "value.web_links[].id", "value.web_links[].title", "value.web_links[].url"],
-      "types": { "value.links[].type": "string", "value.links[].direction": "string", "value.links[].label": "string", "value.links[].item.key": "string", "value.links[].item.level": "string", "value.links[].item.title": "string", "value.web_links[].id": "number", "value.web_links[].title": "string", "value.web_links[].url": "string" }
+      "reads": ["value.links[].type", "value.links[].direction", "value.links[].label", "value.links[].item.key", "value.links[].item.level", "value.links[].item.kind", "value.links[].item.title", "value.web_links[].id", "value.web_links[].title", "value.web_links[].url"],
+      "types": { "value.links[].type": "string", "value.links[].direction": "string", "value.links[].label": "string", "value.links[].item.key": "string", "value.links[].item.level": "string", "value.links[].item.kind": "string|null", "value.links[].item.title": "string", "value.web_links[].id": "number", "value.web_links[].title": "string", "value.web_links[].url": "string" }
     },
     {
       "row": "`reeve link add <KEY> follows|duplicates|relates-to <OTHER> --json`",
       "argv": ["link", "add", "{{untriaged.key}}", "follows", "{{story.key}}", "--json"],
-      "checks": [{ "at": "value[]", "some": { "type": "follows", "direction": "out", "label": "follows", "item.key": "{{story.key}}", "item.level": "story" } }],
-      "reads": ["value[].type", "value[].direction", "value[].label", "value[].item.key", "value[].item.level", "value[].item.title"],
-      "types": { "value[].type": "string", "value[].direction": "string", "value[].label": "string", "value[].item.key": "string", "value[].item.level": "string", "value[].item.title": "string" }
+      "checks": [{ "at": "value[]", "some": { "type": "follows", "direction": "out", "label": "follows", "item.key": "{{story.key}}", "item.level": "story", "item.kind": "story" } }],
+      "reads": ["value[].type", "value[].direction", "value[].label", "value[].item.key", "value[].item.level", "value[].item.kind", "value[].item.title"],
+      "types": { "value[].type": "string", "value[].direction": "string", "value[].label": "string", "value[].item.key": "string", "value[].item.level": "string", "value[].item.kind": "string|null", "value[].item.title": "string" }
     },
     {
       "row": "`reeve link rm <KEY> follows|duplicates|relates-to <OTHER> --json`",
@@ -341,8 +341,8 @@
         { "at": "value[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{shot.story}}" } },
         { "at": "value[]", "some": { "type": "follows", "direction": "in", "label": "is followed by", "item.key": "{{untriaged.key}}" } }
       ],
-      "reads": ["value[].type", "value[].direction", "value[].label", "value[].item.key", "value[].item.level", "value[].item.title"],
-      "types": { "value[].type": "string", "value[].direction": "string", "value[].label": "string", "value[].item.key": "string", "value[].item.level": "string", "value[].item.title": "string" }
+      "reads": ["value[].type", "value[].direction", "value[].label", "value[].item.key", "value[].item.level", "value[].item.kind", "value[].item.title"],
+      "types": { "value[].type": "string", "value[].direction": "string", "value[].label": "string", "value[].item.key": "string", "value[].item.level": "string", "value[].item.kind": "string|null", "value[].item.title": "string" }
     },
     {
       "row": "`reeve link add <KEY> --url <url> --title <title> --json`",

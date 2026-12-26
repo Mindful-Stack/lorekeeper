@@ -226,14 +226,14 @@ One exception: the comment that marks a duplicate, `Duplicate of <DUP>.` on item
 | `reeve epic edit <KEY> --brief-file <brief file> --version <n> --json` | `value.version` |
 | `reeve epic discovery <KEY> --complete --version <n> --json` | `value.discovery_complete` |
 | `reeve initiative findings <KEY> --json` / `reeve epic findings <KEY> --json` | `value[]`, `.finding`; empty when there are none (see *Findings*) |
-| `reeve story show <KEY> --json` | `value.key`, `.title`, `.kind`, `.epic` (null = untriaged), `.delivery`, `.owner` (null = none), `.criteria[]` (each `{text, done}`), `.version`, `.links[]` (each `{type, direction, label, item: {key, level, title}}`) and `.web_links[]` (each `{id, title, url}`), both empty when there are none (see *Item links and web links*) |
+| `reeve story show <KEY> --json` | `value.key`, `.title`, `.kind`, `.epic` (null = untriaged), `.delivery`, `.owner` (null = none), `.criteria[]` (each `{text, done}`), `.version`, `.links[]` (each `{type, direction, label, item: {key, level, kind, title}}`) and `.web_links[]` (each `{id, title, url}`), both empty when there are none (see *Item links and web links*) |
 | `reeve story ls --epic <KEY> --json` / `reeve story ls --untriaged --json` | `value[]`: `{story, readiness: {ready, reasons[]}}`; `story.key`, `.title`, `.kind`, `.delivery`, `.owner` (null = none), `.criteria[]`, `.version`. Untriaged: an item of any kind with no epic that is not done (kb/ADR-0018); it is not ready until placed or closed |
 | `reeve story similar <text> [--limit <n>] --json` | `value[]`: `{key, kind, title, epic, delivery, resolution}`, open stories and recently done ones with a like title (the text is 8 to 200 characters, the limit 1 to 10 with default 5; otherwise a validation error, exit 1); run it before filing or placing an item, to catch a duplicate |
 | `reeve story mv <KEY> <delivery> [--version <n>] [--resolution completed\|dropped] --json` | `value.delivery` (todo, in_progress, in_review, testing or done), `.resolution`, `.owner`; moving to done needs a resolution; --override is a person's (interactive tokens only), never passed by a skill. Skills move a story at the moments of work (*Moving stories*) and to close an item as dropped (a won't-do or duplicate) |
 | `reeve story create --epic <KEY> --title <title> --kind story\|bug\|chore --criterion <text> [--criterion <text> …] [--owner <email>] --idempotency-key <key> --json` | `value.key`; an owner who is not an allowed user is a `validation` error |
 | `reeve story edit <KEY> --version <n> [--epic <KEY>] [--kind story\|bug\|chore] [--owner <email>] --json` | `value.version`; an owner who is not an allowed user is a `validation` error |
 | `reeve apply <plan file> --json` | `value.items[]`: `name`, `item`, `key`, `created`; `value.decisions[]`: `name`, `id`, `created`; `value.blocks[]`: `story`, `blocked_by`, `created`; `value.links[]`: `from`, `from_level`, `type`, `to`, `to_level`, `created`; `value.web_links[]`: `on`, `level`, `id`, `title`, `url`, `created` (see *Plans*) |
-| `reeve story context <KEY> --json` | `value`: `{story, epic, initiative, required_decisions[], blockers[], comments[], readiness}`; `value.goals[]`: `{goal, starts_on, ends_on, via}`, the active sprint's goals the story serves (empty when none; see *Sprints and goals*); `value.attachments[]`: `id`, `owner.item` (story, epic or initiative), `filename`; the story's screenshots (its comments' included), then its epic's and initiative's (empty when none); `value.story.links[]`: `{type, direction, label, item: {key, level, title}}` and `value.story.web_links[]`: `{id, title, url}`, the story's own item links and web links (empty when none; the epic and initiative in this answer carry neither: see *Item links and web links*) |
+| `reeve story context <KEY> --json` | `value`: `{story, epic, initiative, required_decisions[], blockers[], comments[], readiness}`; `value.goals[]`: `{goal, starts_on, ends_on, via}`, the active sprint's goals the story serves (empty when none; see *Sprints and goals*); `value.attachments[]`: `id`, `owner.item` (story, epic or initiative), `filename`; the story's screenshots (its comments' included), then its epic's and initiative's (empty when none); `value.story.links[]`: `{type, direction, label, item: {key, level, kind, title}}` and `value.story.web_links[]`: `{id, title, url}`, the story's own item links and web links (empty when none; the epic and initiative in this answer carry neither: see *Item links and web links*) |
 | `reeve attachment get <ID> --dir <dir> --json` | `value.path`, the downloaded image (named by the id with a png, jpg or webp extension, in the --dir directory, which is created if missing) |
 | `reeve decision ls --on <KEY> --json` | `value[]`: `id`, `on`, `on_type` (initiative, epic or story: the level of the item it is on), `title`, `decider`, `due`, `reversibility` (one_way or two_way; null = unclassified, treated as two-way), `record` (null = no record), `pr_url`, `check.kind`, `closed` (null, or `{at, by, reason, kind, via}`); closed decisions are listed too |
 | `reeve decision show <id> --json` | `value`: one decision, the same fields |
@@ -252,9 +252,9 @@ One exception: the comment that marks a duplicate, `Duplicate of <DUP>.` on item
 | `reeve goal link <id> <KEY> [<KEY> …] --json` | `value.links[]` (every key linked to the goal), `value.version` |
 | `reeve goal unlink <id> <KEY> [<KEY> …] --json` | `value.links[]` |
 | `reeve goal suggest <id> on_track\|at_risk\|off_track [<note>] --json` | `value.suggested_confidence`, `.suggested_note`, `.suggested_at`, `.suggested_by` |
-| `reeve link ls <KEY> --json` | `value.links[]`: `{type, direction, label, item: {key, level, title}}`, the item's item links, each read from its side; `value.web_links[]`: `{id, title, url}`, its web links, oldest first; both empty when there are none (see *Item links and web links*) |
-| `reeve link add <KEY> follows\|duplicates\|relates-to <OTHER> --json` | `value[]`: `{type, direction, label, item: {key, level, title}}`, the item links of the first item after the add; informational, never a blocker |
-| `reeve link rm <KEY> follows\|duplicates\|relates-to <OTHER> --json` | `value[]`: `{type, direction, label, item: {key, level, title}}`, the item links the first item has left (empty when none); the item link is named as it was added (`relates-to`: either item first) |
+| `reeve link ls <KEY> --json` | `value.links[]`: `{type, direction, label, item: {key, level, kind, title}}`, the item's item links, each read from its side; `value.web_links[]`: `{id, title, url}`, its web links, oldest first; both empty when there are none (see *Item links and web links*) |
+| `reeve link add <KEY> follows\|duplicates\|relates-to <OTHER> --json` | `value[]`: `{type, direction, label, item: {key, level, kind, title}}`, the item links of the first item after the add; informational, never a blocker |
+| `reeve link rm <KEY> follows\|duplicates\|relates-to <OTHER> --json` | `value[]`: `{type, direction, label, item: {key, level, kind, title}}`, the item links the first item has left (empty when none); the item link is named as it was added (`relates-to`: either item first) |
 | `reeve link add <KEY> --url <url> --title <title> --json` | `value[]`: `{id, title, url}`, the item's web links after the add, oldest first |
 | `reeve link rm <KEY> --url <url> --json` | `value[]`: `{id, title, url}`, the web links the item has left (empty when none) |
 | `reeve template ls [--level initiative\|epic] --json` | `value[]`: `id`, `level` (initiative or epic), `name`, `body` (the Markdown text), `is_default` (true on at most one template of a level), `version`; the planner's brief templates, or one level's, initiative templates first and then by name; empty when there are none. No skill reads them yet (see *Brief templates*) |
@@ -795,8 +795,14 @@ is refused by the CLI before anything is sent.
 its item links, or with `--url` its web links), `link ls` both. An item link is `{type, direction,
 label, item}`: `direction` is `out` when this item is the one that follows, duplicates or relates
 and `in` when the other one is; `label` is the wording for this side ("follows", "is followed by",
-"duplicates", "is duplicated by", "relates to"); `item` is the other item, `{key, level, title}`
-(`level` is initiative, epic or story), without its delivery state on purpose. A web link is
+"duplicates", "is duplicated by", "relates to"); `item` is the other item, `{key, level, kind, title}`
+(`level` is initiative, epic or story; `kind` is the linked story's kind, `story`, `bug` or `chore`,
+and null for an epic or an initiative; an older planner sends no `kind`, which the CLI reads as null, and an older CLI
+drops `item.kind` from `--json` whatever the planner sends, so the field may be absent as well as null: read an
+absent or null `kind` as unknown, never as "not a bug"),
+without its delivery state on purpose. Wherever a relations block is printed (`link ls`,
+`story show`, `story context`, `epic show`, `initiative show`) a linked bug is marked ▲ and a linked chore ○, as a blocker is;
+`--json` carries `item.kind` instead. A web link is
 `{id, title, url}`, the title and the URL as stored. Adding what is already there succeeds and
 changes nothing. A key that names no item is `not_found` (so is every `reeve link` on a planner
 older than 0.8.0: see the version notes at the top), and an item link from an item to itself
@@ -810,7 +816,13 @@ a `validation` error (exit 1) with its message to show:
   is stored trimmed.
 - The URL is `http` or `https`, at most 1 000 characters, with no user name or password in it
   (`https://user:secret@…` is refused: the planner's activity log keeps the URL after the web link
-  is removed). Never add a URL that carries a secret in its path, query or fragment (a signed or
+  is removed). Each fault has its own `validation` message (exit 1) naming the one rule broken:
+  "a web link's URL must start with http:// or https://", "a web link's URL is not a valid address:
+  check it for spaces or typos" (it starts with `http://` or `https://` but does not parse or has
+  no host), "a web link's URL must not hold a user name or password (the part before the @)" and "a
+  web link's URL must be at most 1000 characters". Show the message you get as it is and ask for a
+  corrected address; do not shorten, strip or rewrite a URL yourself and add it. A planner older
+  than the per-fault messages words all of them as one message. Never add a URL that carries a secret in its path, query or fragment (a signed or
   share-token link): removing the web link does not remove it from the log; say why and leave it
   out.
 - An item has the same URL once. The same URL with the same title again changes nothing; with
@@ -854,7 +866,7 @@ the command passes:
 
 | The create passes | The brief starts as |
 |---|---|
-| `--brief-file <brief file>` or `--brief <md>` | that text, an empty one too (`--brief ''`, an empty file, empty standard input): never a template |
+| `--brief-file <brief file>` or `--brief <md>` | that text, an empty one too (`--brief ''`, an empty file, empty standard input): never a template. The CLI sends it as given; the planner stores a whitespace-only brief as empty (an older planner stores the whitespace as sent) |
 | `--template <template name>` | the body of the level's template with that name, compared trimmed and without regard to case; a name the level has no template for is a `validation` error ("no initiative brief template is named …") and nothing is created |
 | `--no-template` | empty |
 | none of them | the body of the level's default template; empty when the level has no default |
@@ -893,15 +905,16 @@ goes through a file, as a brief does (*Arguments*). None takes an idempotency ke
 | Command | What it does |
 |---|---|
 | `reeve template create --level initiative\|epic --name <template name> --body-file <body file> --json` | creates a template; `value` is the template, with `is_default` false and `version` 1 (it is not the default until `template default`). The name is 1 to 100 characters on one line, stored trimmed, and unique at its level whatever its case; the body must not be blank. Creating one that is there with the same body changes nothing and answers the stored template, so a retry is safe; the same name with another body is refused (edit that one) |
-| `reeve template edit <id> --version <n> [--name <template name>] [--body-file <body file>] --json` | renames the template, replaces its whole body, or both; `value` is the template with its new `version`. `--version` is the one last read (`template show`); an edit that changes nothing answers `ok` and keeps the version. The level cannot be changed |
-| `reeve template rm <id> --json` | removes the template; `value` is empty (`{}`). If it was the default, its level has none afterwards. Removing one that is gone is `not_found`, so read the list before a retry |
+| `reeve template edit <id> --version <n> [--name <template name>] [--body-file <body file>] --json` | renames the template, replaces its whole body, or both; `value` is the template with its new `version`. `--version` is the one last read (`template show`); give at least one of `--name`, `--body` and `--body-file`: with none, the command is a usage error (exit 1, nothing sent; an older CLI sends it, and the planner answers an admin editing an existing template at its current version with `ok`, a stale version with `conflict`, an unknown id with `not_found` and a member with `forbidden`). Changing a template to what it already is answers `ok` and keeps the version. The level cannot be changed |
+| `reeve template rm <id> --json` | removes the template; `value` is empty (`{}`). If it was the default, its level has none afterwards. Removing one that is already gone, or an id no template ever had, answers `ok` and changes nothing, as `link rm` does, so a retry is safe (an older planner answers `not_found`) |
 | `reeve template default <id> --json` / `reeve template default <id> --clear --json` | marks the template as its level's default, taking the mark off the level's previous one; `--clear` takes the mark off this template if it holds it, and the level then has no default; otherwise nothing changes, and the level's default stays. `value` is the template with its `is_default`; the `version` does not change. Marking the default again changes nothing |
 | `reeve template create --level initiative\|epic --name <template name> --body <md> --json` / `reeve template edit <id> --version <n> --body <md> --json` | a one-line body inline, in place of `--body-file` (the two together are a usage error; `template create` needs one of them) |
 
 **Refusals and errors.** Show the message, and never retry with another name or body of your own.
 
-- `forbidden` (exit 2; the message is the one word "forbidden"): the signed-in user is not an
-  admin of the planner, and only an admin writes templates. This is not a sign-in problem: do not
+- `forbidden` (exit 2; the message is "only an admin can change brief templates"; a planner
+  older than the message says only "forbidden"): the signed-in user is not an admin of the planner,
+  and only an admin writes templates. This is not a sign-in problem: do not
   tell the user to run `reeve auth login`, and go on with the run. Say that changing brief templates
   takes an admin. A member's `template ls` and `template show` still answer. The planner does not
   ask for a person here: an admin's automation token writes templates too.
@@ -909,11 +922,11 @@ goes through a file, as a brief does (*Arguments*). None takes an idempotency ke
   ("the initiative brief template #1 is already named "Scenario": edit that one, or choose another
   name"; the message gives the id to edit), a name that is not 1 to 100 characters on one line, a
   blank body, and on `initiative create` or `epic create` a `--template` name the level has no
-  template for.
+  template for (the refusal names the template as the planner compared it, trimmed).
 - `conflict` (exit 1, with `current`): the `--version` of a `template edit` is stale. Read the
   template again, show what changed, and retry once with the new version (*Envelope and exit
   status*).
-- `not_found` (exit 1): no template has that id (`template show`, `edit`, `rm`, `default`), or the
+- `not_found` (exit 1): no template has that id (`template show`, `edit`, `default`; `rm` answers `ok`, but an older planner answers `not_found`), or the
   planner is older than 0.9.0 (every `reeve template`: see the version notes at the top).
 
 ## Wording the planner's answers

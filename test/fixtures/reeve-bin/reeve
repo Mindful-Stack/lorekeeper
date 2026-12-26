@@ -58,7 +58,9 @@
 // and one with another body is refused; an edit under the version read, which only a change raises; one default per
 // level. `initiative create` and `epic create` start the brief as the CLI and planner do: a brief flag given (an empty
 // one too) is the brief; else `--template <NAME>` names the level's template (an unknown name is a `validation`
-// error); else `--no-template` starts empty; else the level's default, when one is marked. A brief flag with
+// error); else `--no-template` starts empty; else the level's default, when one is marked. A linked story carries its `kind` (bug,
+// chore, story); an initiative or an epic, null. `template edit` with none of --name, --body and --body-file is a usage
+// error; `template rm` of an id that is not there answers ok; a member's template write says only an admin can change them. A brief flag with
 // `--template`, and `--template` with `--no-template`, are usage errors. A create replayed by its idempotency key is
 // answered its item whatever happened to the template since. A plan never applies one.
 // An item create's key is its level's (each level keeps its own keys, as the planner's tables do): a story, an epic
@@ -105,10 +107,6 @@ const error = (code, message, extra = {}) => emit({ outcome: 'error', code, mess
 const usage = (message) => { process.stderr.write(`error: ${message}\n\nFor more information, try '--help'.\n`); process.exit(1); };
 
 if (argv[0] === '--version') { process.stdout.write('reeve-planner 0.10.0-fake\n'); process.exit(0); }
-if (!argv.includes('--json')) error('validation', 'the fake planner answers --json calls only');
-// `--json` is a global flag taken once (crates/reeve/src/lib.rs): check it before it is filtered out of the words.
-if (argv.filter((a) => a === '--json').length > 1) usage("the argument '--json' cannot be used multiple times");
-const words = argv.filter((a) => a !== '--json');
 
 const DISCOVERY = { pos: 1, val: ['version'], bool: ['complete', 'reopen'], req: ['version'] };
 const PROMISE = { pos: 1, val: ['on', 'to'], bool: ['clear'] };
@@ -172,25 +170,35 @@ const SPEC = {
   'template default': { pos: 1, bool: ['clear'] },
   update: { pos: 0 }, // `reeve update` (kb/ADR-0030): replaces the binary with the build the server offers
 };
+// The arguments as clap reads them (one tokenizer): `--json` is a global flag taken once, anywhere before a bare `--`;
+// `--` ends the options, so every word after it is positional (`--json` included); an option that takes a value
+// consumes the next word, even a `--`. The command is the first one or two words.
+const lead = argv.filter((a) => a !== '--json');
 // A command is one word (`search`) or two (`story ls`).
-const cmd = SPEC[words[0]] ? words[0] : words.slice(0, 2).join(' ');
+const cmd = SPEC[lead[0]] ? lead[0] : lead.slice(0, 2).join(' ');
 const spec = SPEC[cmd] || usage(`unrecognized subcommand: reeve ${cmd}`);
 const pos = [];
 const f = {};
-for (let i = cmd.split(' ').length; i < words.length; i++) {
-  const w = words[i];
+let jsonGiven = 0;
+for (let i = 0, seen = 0; i < argv.length; i++) {
+  const w = argv[i];
+  if (seen < cmd.split(' ').length) { if (w === '--json') jsonGiven++; else seen++; continue; } // the command's own words
+  if (w === '--') { pos.push(...argv.slice(i + 1)); break; }
+  if (w === '--json') { jsonGiven++; continue; }
+  if (/^-[^-]/.test(w) && cmd.startsWith('template ')) usage(`unexpected argument '${w}' found`);
   if (!w.startsWith('--')) { pos.push(w); continue; }
   const name = w.slice(2);
   // clap takes a flag once unless it repeats (`--criterion`, `--label`, `--verdict`): a second one is a usage error.
   if (!(spec.rep || []).includes(name) && name in f) usage(`the argument '--${name}' cannot be used multiple times`);
   if ((spec.bool || []).includes(name)) f[name] = true;
   else if ((spec.val || []).includes(name) || (spec.rep || []).includes(name)) {
-    if (i + 1 >= words.length) usage(`a value is required for '--${name}'`);
-    const v = words[++i];
+    if (i + 1 >= argv.length) usage(`a value is required for '--${name}'`);
+    const v = argv[++i];
     if (v.length > 1 && v.startsWith('-') && !(cmd === 'comment add' && name === 'body')) usage(`unexpected argument '${v.split(/\s/)[0]} ' found`);
     if ((spec.rep || []).includes(name)) (f[name] ||= []).push(v); else f[name] = v;
   } else usage(`unexpected argument '--${name}' found`);
 }
+if (jsonGiven > 1) usage("the argument '--json' cannot be used multiple times");
 if (spec.variadic ? pos.length < spec.pos : pos.length < spec.pos || pos.length > (spec.max ?? spec.pos)) usage(`reeve ${cmd} takes ${spec.pos} positional argument(s), got ${pos.length}`);
 for (const r of spec.req || []) if (!(r in f)) usage(`the following required arguments were not provided: --${r}`);
 if (spec === DISCOVERY && !f.complete && !f.reopen) usage('pass --complete or --reopen');
@@ -236,9 +244,17 @@ if (f.ends && !/^\d{4}-\d{2}-\d{2}$/.test(f.ends)) usage(`invalid value '${f.end
 if (cmd === 'story ls') for (const n of ['limit', 'offset']) if (f[n] !== undefined && (!/^\+?\d+$/.test(f[n]) || Number(f[n]) > 4294967295)) usage(`invalid value '${f[n]}' for '--${n} <${n.toUpperCase()}>'`);
 // Sprint and goal ids are integers, a confidence one of three words and a verdict `<goal id>=<met|partly_met|missed>[:<note>]`:
 // clap's to check, so a malformed one is a usage error (exit 1) and reaches nothing.
-if ((cmd.startsWith('goal ') && cmd !== 'goal add') || (cmd === 'sprint show' && pos.length) || (cmd.startsWith('template ') && pos.length)) if (!/^\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);
+if ((cmd.startsWith('goal ') && cmd !== 'goal add') || (cmd === 'sprint show' && pos.length)) if (!/^\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);
+// A template id is an i64 as clap parses it: 01 and +01 are 1, -1 is -1 (which clap takes as a value only after the
+// positional delimiter `--`), and one that does not fit in an i64 is a usage error.
+if (cmd.startsWith('template ') && pos.length) {
+  if (!/^[+-]?\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);
+  if (BigInt(pos[0]) > 9223372036854775807n || BigInt(pos[0]) < -9223372036854775808n) usage(`invalid value '${pos[0]}' for '<ID>': number ${BigInt(pos[0]) < 0n ? 'too small' : 'too large'} to fit in target type`);
+  pos[0] = BigInt(pos[0]).toString();
+}
 // A brief template's level is initiative or epic, and a create takes its body inline or from a file: clap's to check.
 if (f.level !== undefined && !['initiative', 'epic'].includes(f.level)) usage(`invalid value '${f.level}' for '--level <initiative|epic>': \`${f.level}\` is neither initiative nor epic (a story has no brief template)`);
+if (cmd === 'template edit' && !['name', 'body', 'body-file'].some((n) => n in f)) usage('the following required arguments were not provided:\n  <--name <NAME>|--body <BODY>|--body-file <PATH>>');
 if (cmd === 'template create' && !('body' in f) && !('body-file' in f)) usage('the following required arguments were not provided:\n  --body <BODY>');
 // An attachment id is a UUID: clap's to check.
 if (cmd === 'attachment get' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid UUID`);
@@ -261,6 +277,8 @@ for (const [a, b] of [['epic', 'no-epic'], ['owner', 'no-owner'], ['target-month
 const readText = (file) => {
   try { return fs.readFileSync(file === '-' ? 0 : file, 'utf8'); } catch (e) { return error('internal', `reading ${file}: ${e.message}`); }
 };
+// Last of the argument checks, before anything is read: the fake answers --json calls only.
+if (!jsonGiven) error('validation', 'the fake planner answers --json calls only');
 for (const name of ['brief', 'description', 'body']) if (f[`${name}-file`] !== undefined) f[name] = readText(f[`${name}-file`]);
 // The CLI parses the plan into the wire type before sending it (crates/reeve-protocol/src/plan.rs, serde over YAML),
 // so what does not fit is its own `internal` error and is never sent. Per field: 'string' is required, 'string?' may
@@ -380,7 +398,7 @@ const decision8 = { ...decision7, id: 8, title: 'Match by postcode', closed: { a
 const HORIZONS = ['Now', 'Next', 'Later', "Won't do"];
 const NOT_ALLOWED = 'nobody@example.com';
 const stories = {
-  'GRA-31': story('GRA-31', 'Retry failed matches', { epic: 'GRA-20', criteria: [{ text: 'A failed match is retried up to three times', done: false }, { text: 'The third failure is reported to the coordinator', done: false }] }),
+  'GRA-31': story('GRA-31', 'Retry failed matches', { kind: 'chore', epic: 'GRA-20', criteria: [{ text: 'A failed match is retried up to three times', done: false }, { text: 'The third failure is reported to the coordinator', done: false }] }),
   'GRA-32': story('GRA-32', 'Show match history', { epic: 'GRA-20' }),
   // Marked urgent (kb/ADR-0017): its own mark is its urgent source, so `story ls --urgent` lists it.
   'GRA-40': story('GRA-40', 'Matching crashes when a mentor has no timezone', { urgent_mark: { at: NOW, by: 'dan@example.com', reason: 'mentors cannot be matched', expires_at: '2026-11-03T09:00:00Z', active: true, done: false }, urgent_sources: [{ key: 'GRA-40', item: 'story' }] }),
@@ -528,15 +546,15 @@ const resolveRef = (ref, level, st = state) => {
   if (level) return of(level).find((x) => x.key === ref) || of(level).find((x) => x.external_ref === ref);
   return known.find((x) => x.key === ref) || LEVELS.map((l) => of(l).find((x) => x.external_ref === ref)).find(Boolean);
 };
-const anyItem = (ref) => resolveRef(ref, null) || error('not_found', 'not found');
+const anyItem = (ref, st = state) => resolveRef(ref, null, st) || error('not_found', 'not found');
 const LINK_LABELS = { follows: ['follows', 'is followed by'], duplicates: ['duplicates', 'is duplicated by'], relates_to: ['relates to', 'relates to'] }; // read from `from`, read from `to`
 // In the planner's order (handler/item_links.rs item_link_dtos_in): by name (follows, duplicates, relates_to), `out`
 // before `in`, then the other item's key number, then its key text (two prefixes can hold the same number).
 const linksOf = (key, st = state) => (st.links || []).filter((l) => l.from === key || l.to === key)
   .map((l) => {
     const out = l.from === key || l.type === 'relates_to';
-    const other = anyItem(l.from === key ? l.to : l.from);
-    return { type: l.type, direction: out ? 'out' : 'in', label: LINK_LABELS[l.type][out ? 0 : 1], item: { key: other.key, level: kindOf(other), title: other.title } };
+    const other = anyItem(l.from === key ? l.to : l.from, st);
+    return { type: l.type, direction: out ? 'out' : 'in', label: LINK_LABELS[l.type][out ? 0 : 1], item: { key: other.key, level: kindOf(other), kind: kindOf(other) === 'story' ? other.kind : null, title: other.title } };
   })
   .sort((a, b) => (Object.keys(LINK_LABELS).indexOf(a.type) - Object.keys(LINK_LABELS).indexOf(b.type)) || ((a.direction === 'in') - (b.direction === 'in'))
     || byKeyNumber(a.item.key, b.item.key) || (a.item.key < b.item.key ? -1 : a.item.key > b.item.key ? 1 : 0));
@@ -561,7 +579,13 @@ const addWeb = (st, key, title, url) => {
   return { link, created: true, list };
 };
 const WEB_TITLE = "a web link's title must be 1 to 200 characters on one line, with no tab or other control character";
-const WEB_URL = "a web link's URL must start with http:// or https://, be at most 1000 characters and hold no user name or password";
+// One message per URL fault, naming only the rule broken (reeve-planning domain/web_link.rs): no http(s):// scheme, a
+// http(s):// address that does not parse or has no host, a user name or password in it (judged before the length),
+// more than 1000 characters.
+const WEB_NOT_WEB = "a web link's URL must start with http:// or https://";
+const WEB_INVALID = "a web link's URL is not a valid address: check it for spaces or typos";
+const WEB_CREDENTIALS = "a web link's URL must not hold a user name or password (the part before the @)";
+const WEB_TOO_LONG = "a web link's URL must be at most 1000 characters";
 const webSameUrl = (titled) => `this item already has a web link to that URL, titled ${JSON.stringify(titled)}: remove it first, then add it with the new title`;
 const SELF_LINK = 'an item cannot have an item link to itself';
 // The title as stored (trimmed), or null: 1 to 200 characters, none a control character or a line or paragraph separator.
@@ -572,6 +596,15 @@ const webUrl = (raw) => {
   let u;
   try { u = new URL(raw.trim()); } catch { return null; }
   return ['http:', 'https:'].includes(u.protocol) && u.hostname && !u.username && !u.password && [...u.href].length <= 1000 ? u.href : null;
+};
+// The sentence for a URL `webUrl` refused: the first fault, in the planner's order.
+const webUrlFault = (raw) => {
+  const says = /^https?:\/\//i.test(raw.trim()); // it says it is a web address: a fault further on is a typo in it
+  let u;
+  try { u = new URL(raw.trim()); } catch { return says ? WEB_INVALID : WEB_NOT_WEB; }
+  if (!['http:', 'https:'].includes(u.protocol)) return WEB_NOT_WEB;
+  if (!u.hostname) return says ? WEB_INVALID : WEB_NOT_WEB;
+  return u.username || u.password ? WEB_CREDENTIALS : WEB_TOO_LONG;
 };
 // Brief templates (handler/brief_templates.rs), kept in the run's state as the planner's BriefTemplateDto:
 // { id, level, name, body, is_default, version }. Names compare trimmed and lowercased; the list is initiative
@@ -599,7 +632,7 @@ const templateTaken = (there) => `the ${there.level} brief template #${there.id}
 // A template write: an admin's, decided on the state under its lock. `decide` changes the state it is given and
 // returns { value }, or { code, message, extra } for the planner's error; it never exits (the lock is held).
 const templateWrite = (decide) => {
-  if (!ADMIN) error('forbidden', 'forbidden');
+  if (!ADMIN) error('forbidden', 'only an admin can change brief templates');
   const r = withState(decide);
   if (r.code) error(r.code, r.message, r.extra);
   ok(r.value);
@@ -610,11 +643,11 @@ const NO_TEMPLATE = { code: 'not_found', message: 'not found' };
 // --no-template; else the level's default, when one is marked. A create replayed by its key is answered its item, so
 // a template that is gone by then refuses nothing; a key only another level used is not a replay, and is refused.
 const startingBrief = (level) => {
-  if ('brief' in f) return f.brief;
+  if ('brief' in f) return f.brief.trim() ? f.brief : ''; // a whitespace-only brief is stored as empty
   if (createKey(level) in state.creates) return '';
   if (f.template !== undefined) {
     const t = templateNamed(level, f.template);
-    return t ? t.body : error('validation', `no ${level} brief template is named ${JSON.stringify(f.template)}: \`reeve template ls --level ${level}\` lists them`);
+    return t ? t.body : error('validation', `no ${level} brief template is named ${JSON.stringify(f.template.trim())}: \`reeve template ls --level ${level}\` lists them`);
   }
   if (f['no-template']) return '';
   const d = templatesOf().find((t) => t.level === level && t.is_default);
@@ -908,13 +941,20 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const x = anyItem(p0);
     if ('url' in f) {
       const title = webTitle(f.title) ?? error('validation', WEB_TITLE);
-      const url = webUrl(f.url) ?? error('validation', WEB_URL);
+      const url = webUrl(f.url) ?? error('validation', webUrlFault(f.url));
       const r = withState((st) => addWeb(st, x.key, title, url));
       ok(r.other === undefined ? r.list : error('validation', webSameUrl(r.other)));
     }
     const o = anyItem(pos[2]);
     if (o.key === x.key) error('validation', SELF_LINK);
-    ok(linksOf(x.key, withState((st) => { addLink(st, x.key, LINK_NAMES[pos[1]], o.key); return st; })));
+    // Test hook REEVE_FAKE_RACE_KIND=<KEY>=<kind>: another writer changes that story's kind after this command read its
+    // startup snapshot and before it reads the state it writes, as a second process could.
+    ok(linksOf(x.key, withState((st) => {
+      const [rk, rv] = (process.env.REEVE_FAKE_RACE_KIND || '=').split('=');
+      if (rk) (st.items ||= {})[rk] = { ...resolveRef(rk, null, st), kind: rv };
+      addLink(st, x.key, LINK_NAMES[pos[1]], o.key);
+      return st;
+    })));
   },
   // DELETE: the item link named as it was added (the reverse order names another item link), or the web link with
   // that URL in either spelling; removing what is not there changes nothing, and an item link from an item to itself
@@ -1121,7 +1161,7 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const web = plan.web_links.map((w) => {
       const title = webTitle(w.title);
       const url = title === null ? null : webUrl(w.url);
-      if (title === null) errors.push(`${webAt(w)}: ${WEB_TITLE}`); else if (url === null) errors.push(`${webAt(w)}: ${WEB_URL}`);
+      if (title === null) errors.push(`${webAt(w)}: ${WEB_TITLE}`); else if (url === null) errors.push(`${webAt(w)}: ${webUrlFault(w.url)}`);
       pending.push([w.on, null, `${webAt(w)}: on ${q(w.on)}`]);
       return url === null ? null : { title, url };
     });
@@ -1235,9 +1275,10 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     Object.assign(cur, { name: t.name, body: t.body, version: cur.version + 1 });
     return { value: cur };
   }),
-  // DELETE /brief-templates/<id>: the answer is empty; removing the default leaves its level with none.
+  // DELETE /brief-templates/<id>: the answer is empty, also for an id that is not there; removing the default leaves its level with none.
   'template rm': () => templateWrite((st) => {
-    if (!templatesOf(st).some((t) => String(t.id) === p0)) return NO_TEMPLATE;
+    // Removing one that is not there answers ok and changes nothing, as `link rm` does.
+    if (!templatesOf(st).some((t) => String(t.id) === p0)) return { value: {} };
     st.templates = st.templates.filter((t) => String(t.id) !== p0);
     return { value: {} };
   }),

@@ -49,7 +49,10 @@ argument.
 1. **Read.** `reeve initiative show <KEY> --json` (keep `value.brief`, `value.owner`,
    `value.target_month` and `value.version`), `reeve initiative findings <KEY> --json`,
    `reeve decision ls --initiative <KEY> --json` (every decision on the initiative, on its epics and
-   on their stories, each with `on` and `on_type`) and `reeve epic ls --initiative <KEY> --json`. Quote the
+   on their stories, each with `on` and `on_type`) and `reeve epic ls --initiative <KEY> --all --json`
+   (closed epics too: an epic with `closed` set is context, shown as completed, dropped or merged
+   into another in the reference's *Wording the planner's answers* words, and never a candidate:
+   steps 5 and 7 never count it as covering what the user asks for, reuse it or put work in it). Quote the
    findings to the user in the reference's *Findings* words (or "Findings: none"); they are
    advisory, so a failed findings read is said and the run goes on. Read the initiative's
    comments too, `reeve comment ls --item <KEY> --json`: the discussion is context for step 2,
@@ -125,7 +128,8 @@ argument.
    those step 5 found covered. Before proposing a new one, search for it
    (`reeve search <text> --json`, as the reference's *Search before creating* says): an epic
    elsewhere, even under another initiative, may already cover it; say which key and reuse it
-   rather than duplicate it. Show them, and write the ones confirmed as rule 1 says (epics and
+   rather than duplicate it. A hit that is an epic is reused only when it is open: read it with
+   `reeve epic show <KEY> --json` first, and say so when `value.closed` is set rather than reuse it. Show them, and write the ones confirmed as rule 1 says (epics and
    briefs the request names are confirmed by it). Two or more go into ONE plan, as the
    reference's *Plans* section says: plan epics
    `{"name": "<name>", "title": "<title>", "initiative": "<KEY>", "brief": "<md>"}`, written as
@@ -139,7 +143,7 @@ argument.
    only on yes run `reeve initiative discovery <KEY> --complete --version <latest version> --json`.
    No answer in a session that cannot ask leaves discovery open (not a stop: nothing is written).
 9. **Re-read.** After the last write, run `reeve decision ls --initiative <KEY> --json` and
-   `reeve epic ls --initiative <KEY> --json` again. The report states what these return, not what
+   `reeve epic ls --initiative <KEY> --all --json` again, closed epics shown as context as in step 1. The report states what these return, not what
    you remember writing. If a re-read fails, say so and list the writes with their own responses,
    marked unverified.
 10. **Report.** Open with the step 0 sentence, then the plain lines `Run id: <run_id>` and the
@@ -151,7 +155,7 @@ argument.
    with the item it is on, its decider, due date and state worded by the reference ("no record", "proposed, PR open",
    "closed: …"), plus the comment pointer when the record is only drafted; each triaged candidate
    from step 6 with its outcome and record, or "proposed, not written"; each epic from the
-   re-read. End with the next step: "refine an epic with refining-epic".
+   re-read, a closed one with its closing in the reference's words. End with the next step: "refine an epic with refining-epic".
 
 `<n>` is one counter for the whole run, from 1, shared by decisions, comments, the plan and any
 single create (and the creates recording-decisions runs for this skill): every create (and the

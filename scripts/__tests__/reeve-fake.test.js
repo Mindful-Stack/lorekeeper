@@ -1495,3 +1495,93 @@ test('a brief with --template, and --template with --no-template, are usage erro
   const applied = applyIn(log, { id: 'refining-epic:GRA-20:0a1b2c3d:1', epics: [{ name: 'plain', title: 'Plan epic' }] });
   assert.equal(runIn(log, ['epic', 'show', applied.value.items[0].key, '--json']).envelope.value.brief, '');
 });
+
+// Closing an epic (GRA-570): `epic close <EPIC> --resolution completed|dropped|merged [--into <EPIC>] [--move-stories]`,
+// `epic reopen <EPIC>` and `epic ls --all`.
+test('epic close takes a resolution, --into only with merged and --move-stories only with --into; a malformed call is not logged', () => {
+  const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
+  const call = session(log);
+  for (const [args, text] of [
+    [['epic', 'close', 'GRA-21', '--json'], /required arguments were not provided:\s+--resolution/],
+    [['epic', 'close', 'GRA-21', '--resolution', 'closed', '--json'], /invalid value 'closed' for '--resolution <RESOLUTION>'/],
+    [['epic', 'close', 'GRA-21', '--resolution', 'merged', '--json'], /required arguments were not provided:\s+--into <EPIC>/],
+    [['epic', 'close', 'GRA-21', '--resolution', 'dropped', '--move-stories', '--json'], /required arguments were not provided:\s+--into <EPIC>/],
+    [['epic', 'close', 'GRA-21', '--resolution', 'completed', '--into', 'GRA-20', '--json'], /--into names the epic a merged epic went into: use it with --resolution merged/],
+    [['epic', 'close', 'GRA-21', '--resolution', 'merged', '--into', 'gra-20', '--json'], /invalid value 'gra-20' for '--into <EPIC>'/],
+    [['epic', 'close', 'gra-21', '--resolution', 'dropped', '--json'], /invalid value 'gra-21' for '<KEY>'/],
+    [['epic', 'reopen', '--json'], /takes 1 positional/],
+    [['epic', 'reopen', 'GRA-21', '--resolution', 'dropped', '--json'], /unexpected argument '--resolution'/],
+    [['epic', 'ls', '--closed', '--json'], /unexpected argument '--closed'/],
+  ]) {
+    const r = call(args);
+    assert.deepEqual([r.status, r.stdout], [1, ''], args.join(' '));
+    assert.match(r.stderr, text, args.join(' '));
+  }
+  assert.equal(fs.existsSync(log), false, 'none of them reached the planner');
+});
+test('every epic answer carries closed (null while open); epic ls lists open epics, --all closed ones too', () => {
+  const call = session();
+  assert.equal(call(['epic', 'show', 'GRA-22', '--json']).value.closed, null);
+  assert.deepEqual(call(['epic', 'ls', '--json']).value.map((e) => [e.key, e.closed]), [['GRA-20', null], ['GRA-21', null], ['GRA-22', null]]);
+  const closed = call(['epic', 'close', 'GRA-21', '--resolution', 'completed', '--json']);
+  assert.equal(closed.status, 0);
+  assert.deepEqual(closed.value.moved, []);
+  assert.deepEqual(closed.value.epic.closed, { at: closed.value.epic.closed.at, by: 'dan@example.com', resolution: 'completed', merged_into: null });
+  assert.match(closed.value.epic.closed.at, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(closed.value.epic.version, 2, 'the close raises the version');
+  assert.deepEqual(call(['epic', 'ls', '--json']).value.map((e) => e.key), ['GRA-20', 'GRA-22']);
+  assert.deepEqual(call(['epic', 'ls', '--initiative', 'GRA-13', '--json']).value, []);
+  assert.deepEqual(call(['epic', 'ls', '--all', '--json']).value.map((e) => [e.key, e.closed && e.closed.resolution]), [['GRA-20', null], ['GRA-21', 'completed'], ['GRA-22', null]]);
+  assert.deepEqual(call(['epic', 'ls', '--initiative', 'GRA-13', '--all', '--json']).value.map((e) => e.key), ['GRA-21']);
+  assert.deepEqual(call(['epic', 'show', 'GRA-21', '--json']).value.closed, closed.value.epic.closed, 'show still finds it');
+});
+test('closing again the same way changes nothing; another way is refused epic_closed until it is reopened', () => {
+  const call = session();
+  const first = call(['epic', 'close', 'GRA-21', '--resolution', 'dropped', '--json']).value;
+  const again = call(['epic', 'close', 'GRA-21', '--resolution', 'dropped', '--json']);
+  assert.equal(again.status, 0);
+  assert.deepEqual(again.value, first, 'the same answer, version unchanged');
+  for (const args of [['epic', 'close', 'GRA-21', '--resolution', 'completed', '--json'], ['epic', 'close', 'GRA-21', '--resolution', 'merged', '--into', 'GRA-22', '--json']]) {
+    const r = call(args);
+    assert.deepEqual([r.status, r.outcome, r.overridable, r.reasons], [2, 'refused', false, [{ reason: 'epic_closed', epic: 'GRA-21' }]], args.join(' '));
+  }
+  const reopened = call(['epic', 'reopen', 'GRA-21', '--json']);
+  assert.equal(reopened.status, 0);
+  assert.deepEqual([reopened.value.key, reopened.value.closed, reopened.value.version], ['GRA-21', null, 3]);
+  assert.deepEqual(call(['epic', 'reopen', 'GRA-21', '--json']).value.version, 3, 'reopening an open epic changes nothing');
+  assert.ok(call(['epic', 'ls', '--json']).value.some((e) => e.key === 'GRA-21'));
+  assert.equal(call(['epic', 'close', 'GRA-21', '--resolution', 'completed', '--json']).value.epic.closed.resolution, 'completed');
+});
+test('an epic with open stories is refused epic_has_open_stories, naming them; a merge with --move-stories moves them', () => {
+  const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
+  const call = session(log);
+  const refused = call(['epic', 'close', 'GRA-20', '--resolution', 'completed', '--json']);
+  assert.deepEqual([refused.status, refused.outcome, refused.overridable, refused.reasons], [2, 'refused', false, [{ reason: 'epic_has_open_stories', stories: ['GRA-31', 'GRA-32'] }]]);
+  assert.match(fs.readFileSync(log, 'utf8'), /^epic close GRA-20 --resolution completed --json$/m, 'a refusal is the planner\'s answer, so the call is logged');
+  const stay = call(['epic', 'close', 'GRA-20', '--resolution', 'merged', '--into', 'GRA-21', '--json']);
+  assert.deepEqual([stay.status, stay.reasons], [2, [{ reason: 'epic_has_open_stories', stories: ['GRA-31', 'GRA-32'] }]], 'a merge without --move-stories refuses too');
+  assert.equal(call(['epic', 'close', 'GRA-20', '--resolution', 'merged', '--into', 'GRA-20', '--move-stories', '--json']).code, 'validation', 'not into itself');
+  assert.equal(call(['epic', 'close', 'GRA-20', '--resolution', 'merged', '--into', 'GRA-199', '--move-stories', '--json']).code, 'not_found');
+  const merged = call(['epic', 'close', 'GRA-20', '--resolution', 'merged', '--into', 'GRA-21', '--move-stories', '--json']);
+  assert.equal(merged.status, 0);
+  assert.deepEqual(merged.value.moved, ['GRA-31', 'GRA-32']);
+  assert.deepEqual([merged.value.epic.closed.resolution, merged.value.epic.closed.merged_into], ['merged', 'GRA-21']);
+  assert.deepEqual(['GRA-31', 'GRA-32'].map((k) => [call(['story', 'show', k, '--json']).value.epic, call(['story', 'show', k, '--json']).value.version]), [['GRA-21', 2], ['GRA-21', 2]]);
+  // a merge into a closed epic is refused, naming the target
+  const into = call(['epic', 'close', 'GRA-22', '--resolution', 'merged', '--into', 'GRA-20', '--json']);
+  assert.deepEqual([into.status, into.reasons], [2, [{ reason: 'epic_closed', epic: 'GRA-20' }]]);
+});
+test('a closed epic takes no story: create and edit into it are refused epic_closed; a story already in it stays editable', () => {
+  const call = session();
+  const s = call(['story', 'create', '--epic', 'GRA-21', '--title', 'Profile photo', '--kind', 'story', '--idempotency-key', KEY, '--json']).value;
+  assert.equal(call(['story', 'mv', s.key, 'done', '--resolution', 'dropped', '--json']).value.delivery, 'done');
+  assert.ok(call(['epic', 'close', 'GRA-21', '--resolution', 'completed', '--json']).value.epic.closed, 'done stories do not hold a close');
+  const create = call(['story', 'create', '--epic', 'GRA-21', '--title', 'Profile video', '--kind', 'story', '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:2', '--json']);
+  assert.deepEqual([create.status, create.outcome, create.reasons], [2, 'refused', [{ reason: 'epic_closed', epic: 'GRA-21' }]]);
+  const edit = call(['story', 'edit', 'GRA-43', '--epic', 'GRA-21', '--version', '1', '--json']);
+  assert.deepEqual([edit.status, edit.outcome, edit.reasons], [2, 'refused', [{ reason: 'epic_closed', epic: 'GRA-21' }]]);
+  assert.equal(call(['story', 'show', 'GRA-43', '--json']).value.epic, null, 'the refused edit wrote nothing');
+  const version = call(['story', 'show', s.key, '--json']).value.version;
+  const own = call(['story', 'edit', s.key, '--epic', 'GRA-21', '--title', 'Profile photos', '--version', String(version), '--json']);
+  assert.deepEqual([own.status, own.value.title], [0, 'Profile photos']);
+});

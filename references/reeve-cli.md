@@ -78,6 +78,13 @@ unfinished promises (`earlier_unfinished` in `sprint show` and on `sprint ls`'s 
 promises on `sprint ls` need `reeve-planner` 0.10.0 or later, against a server that sends them: an older CLI drops
 `earlier_unfinished`; against an older planner it is empty and `sprint ls`'s active sprint lists no promises (read them
 from `sprint show`).
+Closing an epic (`epic close`, `epic reopen`, `epic ls --all` and `closed` on an epic: see *Closing an epic*) needs a
+`reeve-planner` CLI and a planner newer than 0.10.0. An older CLI answers `epic close`, `epic reopen` and `--all` with a
+usage error (an unrecognized subcommand, an unexpected argument) and drops `closed` from every epic it prints: an epic
+answer without `closed` comes from such a CLI; read it as open, tell the user to update the CLI, and go on without
+closing. An older planner has no `closed` field (this CLI then prints `closed` null on every epic), lists every epic
+whatever `--all` says, and answers `epic close` and `epic reopen` with a `not_found` error (exit 1) for an epic that
+`epic show` just read: say that the planner cannot close epics yet, and go on.
 
 ## Updating the CLI
 
@@ -220,18 +227,21 @@ One exception: the comment that marks a duplicate, `Duplicate of <DUP>.` on item
 | `reeve initiative create --title <title> --horizon <bucket> --brief-file <brief file> [--owner <email>] [--target-month <YYYY-MM>] --idempotency-key <key> --json` | `value.key`, `value.version`; a bucket the planner does not have is a `validation` error; the brief file is the brief, so no brief template is applied (see *Brief templates*) |
 | `reeve initiative edit <KEY> [--brief-file <brief file>] [--owner <email>] [--target-month <YYYY-MM>] --version <n> --json` | `value.version` |
 | `reeve initiative discovery <KEY> --complete --version <n> --json` | `value.discovery_complete` |
-| `reeve epic show <KEY> --json` | `value.brief`, `.initiative`, `.discovery_complete`, `.promise` (null = none): `{fact, due, past}` (see *Promises*), `.version`, `.links[]`, `.web_links[]` (its item links and web links, as `reeve link ls` answers them) |
-| `reeve epic ls [--initiative <KEY>] --json` | `value[]`: `key`, `title`, `initiative` |
+| `reeve epic show <KEY> --json` | `value.brief`, `.initiative`, `.discovery_complete`, `.promise` (null = none): `{fact, due, past}` (see *Promises*), `.closed` (null = open): `{at, by, resolution, merged_into}` (see *Closing an epic*), `.version`, `.links[]`, `.web_links[]` (its item links and web links, as `reeve link ls` answers them) |
+| `reeve epic ls [--initiative <KEY>] [--all] --json` | `value[]`: `key`, `title`, `initiative`, `closed` (null = open); open epics only, and with --all closed ones too (see *Closing an epic*) |
 | `reeve epic create --initiative <KEY> --title <title> --brief-file <brief file> --idempotency-key <key> --json` | `value.key`, `value.version`; the brief file is the brief, so no brief template is applied (see *Brief templates*) |
 | `reeve epic edit <KEY> --brief-file <brief file> --version <n> --json` | `value.version` |
 | `reeve epic discovery <KEY> --complete --version <n> --json` | `value.discovery_complete` |
+| `reeve epic close <KEY> --resolution completed\|dropped --json` | `value.epic.key`, `.version`, `.closed`: `{at, by, resolution, merged_into}`; `value.moved[]`, empty; refused while the epic holds a story that is not done, and once it is closed another way; closing it again the same way changes nothing (see *Closing an epic*) |
+| `reeve epic close <KEY> --resolution merged --into <EPIC> [--move-stories] --json` | `value.epic.key`, `.version`, `.closed`: `{at, by, resolution, merged_into}` (its merged_into is the --into epic); `value.moved[]`, the stories not done that --move-stories moved into the --into epic (empty without it, or when there were none); refused as the other close is (see *Closing an epic*) |
+| `reeve epic reopen <KEY> --json` | `value.closed` (null), `.version`; reopening an open epic changes nothing (see *Closing an epic*) |
 | `reeve initiative findings <KEY> --json` / `reeve epic findings <KEY> --json` | `value[]`, `.finding`; empty when there are none (see *Findings*) |
 | `reeve story show <KEY> --json` | `value.key`, `.title`, `.kind`, `.epic` (null = untriaged), `.delivery`, `.owner` (null = none), `.criteria[]` (each `{text, done}`), `.version`, `.links[]` (each `{type, direction, label, item: {key, level, title}}`) and `.web_links[]` (each `{id, title, url}`), both empty when there are none (see *Item links and web links*) |
 | `reeve story ls --epic <KEY> --json` / `reeve story ls --untriaged --json` | `value[]`: `{story, readiness: {ready, reasons[]}}`; `story.key`, `.title`, `.kind`, `.delivery`, `.owner` (null = none), `.criteria[]`, `.version`. Untriaged: an item of any kind with no epic that is not done (kb/ADR-0018); it is not ready until placed or closed |
 | `reeve story similar <text> [--limit <n>] --json` | `value[]`: `{key, kind, title, epic, delivery, resolution}`, open stories and recently done ones with a like title (the text is 8 to 200 characters, the limit 1 to 10 with default 5; otherwise a validation error, exit 1); run it before filing or placing an item, to catch a duplicate |
 | `reeve story mv <KEY> <delivery> [--version <n>] [--resolution completed\|dropped] --json` | `value.delivery` (todo, in_progress, in_review, testing or done), `.resolution`, `.owner`; moving to done needs a resolution; --override is a person's (interactive tokens only), never passed by a skill. Skills move a story at the moments of work (*Moving stories*) and to close an item as dropped (a won't-do or duplicate) |
-| `reeve story create --epic <KEY> --title <title> --kind story\|bug\|chore --criterion <text> [--criterion <text> …] [--owner <email>] --idempotency-key <key> --json` | `value.key`; an owner who is not an allowed user is a `validation` error |
-| `reeve story edit <KEY> --version <n> [--epic <KEY>] [--kind story\|bug\|chore] [--owner <email>] --json` | `value.version`; an owner who is not an allowed user is a `validation` error |
+| `reeve story create --epic <KEY> --title <title> --kind story\|bug\|chore --criterion <text> [--criterion <text> …] [--owner <email>] --idempotency-key <key> --json` | `value.key`; an owner who is not an allowed user is a `validation` error; a closed epic is refused (see *Closing an epic*) |
+| `reeve story edit <KEY> --version <n> [--epic <KEY>] [--kind story\|bug\|chore] [--owner <email>] --json` | `value.version`; an owner who is not an allowed user is a `validation` error; moving the story into a closed epic is refused (see *Closing an epic*) |
 | `reeve apply <plan file> --json` | `value.items[]`: `name`, `item`, `key`, `created`; `value.decisions[]`: `name`, `id`, `created`; `value.blocks[]`: `story`, `blocked_by`, `created`; `value.links[]`: `from`, `from_level`, `type`, `to`, `to_level`, `created`; `value.web_links[]`: `on`, `level`, `id`, `title`, `url`, `created` (see *Plans*) |
 | `reeve story context <KEY> --json` | `value`: `{story, epic, initiative, required_decisions[], blockers[], comments[], readiness}`; `value.goals[]`: `{goal, starts_on, ends_on, via}`, the active sprint's goals the story serves (empty when none; see *Sprints and goals*); `value.attachments[]`: `id`, `owner.item` (story, epic or initiative), `filename`; the story's screenshots (its comments' included), then its epic's and initiative's (empty when none); `value.story.links[]`: `{type, direction, label, item: {key, level, title}}` and `value.story.web_links[]`: `{id, title, url}`, the story's own item links and web links (empty when none; the epic and initiative in this answer carry neither: see *Item links and web links*) |
 | `reeve attachment get <ID> --dir <dir> --json` | `value.path`, the downloaded image (named by the id with a png, jpg or webp extension, in the --dir directory, which is created if missing) |
@@ -350,6 +360,46 @@ stories it completes and write the section first. The branch shows which story a
 belongs to, not that it completes it. Branches keep their type prefix and start the last segment
 with the main story's key in lower case (`feat/gra-596-new-structure-shell`), so the planner shows
 the pull request on that story.
+
+## Closing an epic
+
+An epic whose work is finished, given up or folded into another is closed, never deleted: it leaves `epic ls` (and
+the board and the planner's pickers) and keeps its stories, decisions and history, and `epic show`, `search` and
+`story context` still find it. A skill closes or reopens an epic only when the user asks for it (rule *The user
+decides* in each skill), with the resolution the user gave, and confirms first (*Confirmation*).
+
+- **Resolution.** `--resolution completed` (its work is finished), `dropped` (given up) or `merged` (its work went
+  into another epic, named by `--into <EPIC>`). `merged` needs `--into`, `--into` goes with `merged` only, and
+  `--move-stories` needs `--into`: each mistake is a usage error (exit 1, nothing sent). A merge into itself is a
+  `validation` error.
+- **Open stories.** Only an epic whose stories are all done closes. Otherwise the close is refused
+  `epic_has_open_stories`, naming them: show them, and finish, drop or move them only as the user says, then close
+  again. A merge given `--move-stories` moves its stories that are not done into the `--into` epic instead and closes;
+  `value.moved[]` names them. Done stories stay in the closed epic.
+- **Repeats.** Closing an epic again the same way (the same resolution and `--into`) answers it unchanged, so a retry
+  is safe. Closing it another way is refused `epic_closed`: it has to be reopened first, which is the user's call. A
+  merge into a closed epic is refused `epic_closed`, naming that epic.
+- **Reopening.** `reeve epic reopen <KEY> --json` clears `closed` and lists the epic again; reopening an open epic
+  changes nothing. Stories a merge moved stay where they went.
+- **A closed epic takes no story.** `story create --epic` naming it, and `story edit --epic` moving a story into it,
+  are refused `epic_closed`; a story already in it stays editable. Place the work in an open epic from `epic ls`, or
+  ask the user whether to reopen the closed one.
+- **Reading closed epics.** `epic ls` lists open epics only, and so does the planner's MCP `list_epics`; `epic ls --all`
+  lists closed ones too, each with `closed` set. A closed epic is never a place to put work: list one only as context,
+  worded as *Wording the planner's answers* says.
+
+Neither refusal can be overridden (`overridable` is false): never retry with `--override`. A CLI built before epics
+could be closed does not know either reason: it reads one as `unknown` (`{"reason":"unknown"}` with `--json`, "a
+reason this CLI does not know; update the CLI (`reeve update`)" in text). From such a CLI, an `unknown` refusal of a
+`story create` or `story edit` naming an epic is most likely `epic_closed`: say that the epic may be closed, write
+nothing more to it, and tell the user to update the CLI (*Updating the CLI*).
+**Refusals** (exit 2), worded as:
+
+| `reason` | Words |
+|---|---|
+| `epic_has_open_stories` (with `stories`) | the epic has open stories: <stories>; finish or drop them, or merge with --resolution merged --into <EPIC> --move-stories |
+| `unknown` | a reason this CLI does not know; update the CLI (`reeve update`) |
+| `epic_closed` (with `epic`) | epic <epic> is closed; reopen it first |
 
 ## Other flags
 
@@ -927,6 +977,10 @@ check yet, readiness says "record in an unchecked repository"), `proposed_pr_ope
 superseded by <id>, re-point"), `not_found` "record not found".
 
 A decision's `reversibility` reads "one-way", "two-way" or, when null, "unclassified".
+
+An epic with `closed` set reads, after its key and title, "closed: completed", "closed: dropped" or "closed: merged
+into <closed.merged_into>" by `closed.resolution`, as the CLI's own line does; add "on 26 Dec 2026 by <closed.by>"
+(from `closed.at`) when when or who matters. An epic with `closed` null is open and says nothing about it.
 
 **Open** required decision: `closed` is null and `check.kind` is not `accepted`. A closed decision
 is never open, whatever its record; skills that list open decisions use this definition.

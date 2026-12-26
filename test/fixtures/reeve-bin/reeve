@@ -672,9 +672,9 @@ const startingBrief = (level) => {
 };
 // PATCH of an initiative or an epic (actions/templates.rs `edited_brief`, GRA-917): the brief is --brief as sent, or
 // with --template the body of the level's template of that name, only while the stored brief is blank after trimming
-// (a template never replaces a brief). The planner checks the template before the version, then the version, then the
-// external reference. Read, checked and written under one lock, so a brief another writer filled in between is
-// refused, never overwritten. Test hook REEVE_FAKE_RACE_BRIEF=<KEY>=<brief>: another writer writes that brief (and
+// (a template never replaces a brief). The planner checks the version, then the brief and the template's name (reeve#123
+// ec5b43dd), then a current-prefix parent, then the external reference. Read, checked and written under one lock, so a brief another writer filled in between is
+// refused as a conflict, never overwritten. Test hook REEVE_FAKE_RACE_BRIEF=<KEY>=<brief>: another writer writes that brief (and
 // raises the version) after this command read its startup snapshot and before it reads the state it writes.
 const editBriefed = (level, fields) => {
   const r = withState((st) => {
@@ -685,6 +685,8 @@ const editBriefed = (level, fields) => {
     const [rk, ...rv] = (process.env.REEVE_FAKE_RACE_BRIEF || '').split('=');
     if (rk === key) (st.items ||= {})[key] = { ...found, brief: rv.join('='), version: found.version + 1 };
     const cur = resolveRef(key, level, st);
+    // The version first: the blank brief the template fills must be the one at the version the edit names (ec5b43dd).
+    if (Number(f.version) !== cur.version) return { code: 'conflict', message: `${key} is at version ${cur.version}, not ${f.version}`, extra: { current: cur.version } };
     let brief = f.brief ?? cur.brief;
     if (f.template !== undefined) {
       if (cur.brief.trim()) return { code: 'validation', message: `the brief of ${key} is not blank: a template only fills a blank brief; edit the brief itself, or empty it first` };
@@ -692,7 +694,6 @@ const editBriefed = (level, fields) => {
       if (!t) return { code: 'validation', message: noTemplate(level, f.template) };
       brief = t.body;
     }
-    if (Number(f.version) !== cur.version) return { code: 'conflict', message: `${key} is at version ${cur.version}, not ${f.version}`, extra: { current: cur.version } };
     // A current-prefix parent passes resolution unchecked; the edit reads it after the version (handler/epics.rs).
     if (f.initiative !== undefined && !resolveRef(f.initiative, 'initiative', st)) return { code: 'not_found', message: `no initiative ${f.initiative}` };
     const ref = f['external-ref'];

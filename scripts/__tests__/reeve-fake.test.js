@@ -1598,7 +1598,8 @@ test('an edit with --template refuses a brief that is not blank and a name the l
   const shown = call(['initiative', 'show', 'GRA-12', '--json']).envelope.value;
   assert.deepEqual([shown.brief, shown.title, shown.version], ['Mentees wait too long for a mentor.', 'Faster mentor matching', 3], 'nothing written');
   const stale = call(editArgs('epic', 'GRA-20', 1, '--template', 'Outline'));
-  assert.deepEqual([stale.status, stale.envelope.code, stale.envelope.message], [1, 'validation', 'the brief of GRA-20 is not blank: a template only fills a blank brief; edit the brief itself, or empty it first'], 'the brief is checked before the version');
+  // reeve#123 ec5b43dd: the version the edit names is checked first, so the brief judged blank is the one replaced
+  assert.deepEqual([stale.status, stale.envelope.code, stale.envelope.current], [1, 'conflict', 2], 'the version is checked before the brief');
   const epic = call(createArgs('epic', 1, '--no-template')).envelope.value;
   const unknown = call(editArgs('epic', epic.key, epic.version, '--template', '  Scenario '));
   assert.deepEqual([unknown.status, unknown.envelope], [1, { outcome: 'error', code: 'validation', message: 'no epic brief template is named "Scenario": `reeve template ls --level epic` lists them' }], "the initiative level's template is not the epic's");
@@ -1625,12 +1626,12 @@ test('an edit with --template reads the brief it checks from the state it writes
   const epic = runIn(log, createArgs('epic', 1, '--no-template')).envelope.value;
   // another writer fills the brief after this command read its snapshot and before it reads the state it writes
   const raced = runIn(log, editArgs('epic', epic.key, epic.version, '--template', 'Outline'), { REEVE_FAKE_RACE_BRIEF: `${epic.key}=Written meanwhile.` });
-  assert.deepEqual([raced.status, raced.envelope.code], [1, 'validation']);
-  assert.match(raced.envelope.message, /is not blank/);
+  // the brief written meanwhile raised the version: a conflict, and the template never goes over it
+  assert.deepEqual([raced.status, raced.envelope.code, raced.envelope.current], [1, 'conflict', epic.version + 1]);
   assert.equal(runIn(log, ['epic', 'show', epic.key, '--json']).envelope.value.brief, 'Written meanwhile.');
 });
 
-// lorekeeper#76 review: the edit resolves its item and its parent at their level, checks the name before the version
+// lorekeeper#76 review: the edit resolves its item and its parent at their level, checks the version before the name
 // and the version before the external reference, trims the stored brief it checks, and echoes a long name cut.
 const blankEpic = (log, n, ...extra) => runIn(log, createArgs('epic', n, '--no-template', ...extra)).envelope.value;
 const unchanged = (log, item, key, want) => {
@@ -1662,11 +1663,13 @@ test("an epic edit's --initiative is resolved as an initiative, by key or extern
   const moved = runIn(log, editArgs('epic', epic.key, epic.version, '--template', 'Outline', '--initiative', 'PIB-77'));
   assert.deepEqual([moved.status, moved.envelope.value.brief, moved.envelope.value.initiative], [0, '## Outline\n', parent.key], 'the parent is stored by its key');
 });
-test('an edit with --template checks the name before the version, and a found template still meets the version: conflict with current, nothing written', () => {
+test('an edit with --template checks the version before the name (reeve#123 ec5b43dd): conflict with current, nothing written, then the name', () => {
   const log = freshLog();
   runIn(log, templateArgs('epic', 'Outline', '## Outline\n'), ADMIN);
   const epic = blankEpic(log, 1);
-  const nobody = runIn(log, editArgs('epic', epic.key, epic.version + 5, '--template', 'Nobody'));
+  const staleNobody = runIn(log, editArgs('epic', epic.key, epic.version + 5, '--template', 'Nobody'));
+  assert.deepEqual([staleNobody.status, staleNobody.envelope.code, staleNobody.envelope.current], [1, 'conflict', epic.version]);
+  const nobody = runIn(log, editArgs('epic', epic.key, epic.version, '--template', 'Nobody'));
   assert.deepEqual([nobody.status, nobody.envelope], [1, { outcome: 'error', code: 'validation', message: 'no epic brief template is named "Nobody": `reeve template ls --level epic` lists them' }]);
   const stale = runIn(log, editArgs('epic', epic.key, epic.version + 5, '--template', 'Outline', '--title', 'Renamed'));
   assert.deepEqual([stale.status, stale.envelope.code, stale.envelope.current], [1, 'conflict', epic.version]);

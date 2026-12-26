@@ -318,8 +318,8 @@ before anything is written:
 
 A `conflict` (exit 1, `current` holds the version now) means the story changed after the version given: read it again and
 read the positions again against it before retrying. Without `--version`, a real tick whose write conflicts (the story
-changed between the CLI's read and its write) answers a `conflict` whose message ends ` (the story changed while ticking; re-run to retry)`;
-re-read the story and work out the positions again before running it again.
+changed between the CLI's read and its write) answers a `conflict` whose message ends `` (the story changed while ticking; re-read it with `reeve story show <KEY>`, confirm the positions, and retry with --version set to the version from that read) ``;
+do that: re-read the story, work out the positions again, and retry with that read's `.version`.
 
 ## Moving stories
 

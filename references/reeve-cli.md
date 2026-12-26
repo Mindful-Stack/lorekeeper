@@ -342,18 +342,20 @@ request's status on its own (kb/ADR-0002 R4).
    progress, in review or in testing (kb/ADR-0002 R4), so a story still in todo is not ticked toward done; report it.
 2. `<N>` is each criterion's index in `value.story.criteria[]` plus one, `<v>` is `value.story.version` of that read.
    Tick (or untick) only the criteria the evidence names; skip the tick when none changes.
-3. Passed on every criterion: move to done with `--version <n>`, `<n>` being `.version` of the check's answer (of the
-   read, when nothing was ticked). Some criteria verified and others not yet tested: tick the verified ones, leave the
-   story where it is, and report which criteria remain. Any failed: untick those, then move back to in-progress with
-   the uncheck's `.version`.
+3. Passed on every criterion: tick the ones not yet ticked, then move to done. Some criteria verified and others not
+   yet tested: tick the verified ones, leave the story where it is, and report which criteria remain. Any failed: untick
+   those that are ticked, then move back to in-progress. One version rule for every move here: `--version` is the
+   `.version` of the last criteria write that succeeded (the check's or the uncheck's answer); when none was made
+   (nothing to change, or the CLI lacks the command), it is the context read's `.version`.
 4. A `conflict` from the tick or from the move means the story changed meanwhile (a criterion added, the owner or the
    delivery changed): do not retry with the fresh version. Start again from `story context`, check ownership and
    delivery again, and reconcile the evidence against the latest criteria; a criterion the evidence does not cover is
    not verified, so the story does not go to done.
 5. If the move fails (refused, conflict) after a tick, say so: the ticks persisted, and the story did not move.
 6. An older CLI answers `story check` and `story uncheck` with an unrecognized-subcommand usage error (no envelope): tell
-   the user to update the CLI, tick nothing, and move with the context read's `.version`. That fallback is for this
-   error only, and only when every criterion is verified.
+   the user to update the CLI and tick nothing. A story whose criteria all passed still moves to done, and one with a
+   failed criterion still moves back to in-progress (kb/ADR-0028 R4), each with the context read's `.version`; for a
+   failure, report that the done flag could not be cleared. That fallback is for this error only.
 
 Use the planner only when the detector (*Detection*) printed `present` and `signed_in`; its `email`
 is the signed-in user. Without them, make no moves and say nothing about them (kb/ADR-0005 R1).

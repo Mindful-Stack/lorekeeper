@@ -146,21 +146,13 @@
     },
     {
       "row": "`reeve story check <KEY> <N> … [--version <n>] --json`",
-      "bind": "story",
+      "bind": "ticked",
       "argv": ["story", "check", "{{story.key}}", "1", "2", "--version", "{{story.version}}", "--json"],
       "reads": ["value.key", "value.criteria[].text", "value.criteria[].done", "value.version"],
       "types": { "value.key": "string", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number" },
-      "checks": [{ "at": "value.criteria[]", "all": { "done": true } }]
-    },
-    {
-      "row": "`reeve story uncheck <KEY> <N> … [--version <n>] --json`",
-      "bind": "story",
-      "argv": ["story", "uncheck", "{{story.key}}", "2", "--version", "{{story.version}}", "--json"],
-      "reads": ["value.key", "value.criteria[].text", "value.criteria[].done", "value.version"],
-      "types": { "value.key": "string", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number" },
       "checks": [
-        { "at": "value.criteria[]", "some": { "text": "It is seeded", "done": true } },
-        { "at": "value.criteria[]", "some": { "text": "It is verified", "done": false } }
+        { "at": "value.criteria[]", "all": { "done": true } },
+        { "at": "value", "none": { "version": "{{story.version}}" } }
       ]
     },
     {
@@ -169,9 +161,21 @@
       "reads": ["value.key", "value.title", "value.kind", "value.epic", "value.delivery", "value.owner", "value.criteria[].text", "value.criteria[].done", "value.version", "value.links[].type", "value.links[].direction", "value.links[].label", "value.links[].item.key", "value.links[].item.level", "value.links[].item.title", "value.web_links[].id", "value.web_links[].title", "value.web_links[].url"],
       "types": { "value.key": "string", "value.title": "string", "value.kind": "string", "value.epic": "string|null", "value.delivery": "string", "value.owner": "string|null", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number", "value.links[].type": "string", "value.links[].direction": "string", "value.links[].label": "string", "value.links[].item.key": "string", "value.links[].item.level": "string", "value.links[].item.title": "string", "value.web_links[].id": "number", "value.web_links[].title": "string", "value.web_links[].url": "string" },
       "checks": [
-        { "at": "value", "some": { "version": "{{story.version}}" } },
+        { "at": "value", "some": { "version": "{{ticked.version}}" } },
         { "at": "value.criteria[]", "some": { "text": "It is seeded", "done": true } },
-        { "at": "value.criteria[]", "some": { "text": "It is verified", "done": false } }
+        { "at": "value.criteria[]", "some": { "text": "It is verified", "done": true } }
+      ]
+    },
+    {
+      "row": "`reeve story uncheck <KEY> <N> … [--version <n>] --json`",
+      "bind": "unticked",
+      "argv": ["story", "uncheck", "{{story.key}}", "2", "--version", "{{ticked.version}}", "--json"],
+      "reads": ["value.key", "value.criteria[].text", "value.criteria[].done", "value.version"],
+      "types": { "value.key": "string", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number" },
+      "checks": [
+        { "at": "value.criteria[]", "some": { "text": "It is seeded", "done": true } },
+        { "at": "value.criteria[]", "some": { "text": "It is verified", "done": false } },
+        { "at": "value", "none": { "version": "{{ticked.version}}" } }
       ]
     },
     {
@@ -308,8 +312,14 @@
     {
       "row": "`reeve story ls --goal <id|any|none> --json`",
       "argv": ["story", "ls", "--goal", "{{active.sprint.goals.0.id}}", "--json"],
-      "reads": ["value[].story.key", "value[].readiness.ready", "value[].story.goals[].id", "value[].story.goals[].outcome", "value[].story.goals[].via"],
-      "types": { "value[].story.key": "string", "value[].readiness.ready": "boolean", "value[].story.goals[].id": "number", "value[].story.goals[].outcome": "string", "value[].story.goals[].via": "string" }
+      "reads": ["value[].story.key", "value[].readiness.ready", "value[].story.goals[].id", "value[].story.goals[].outcome", "value[].story.goals[].via", "value[].story.criteria[].text", "value[].story.criteria[].done"],
+      "types": { "value[].story.criteria[].text": "string", "value[].story.criteria[].done": "boolean", "value[].story.key": "string", "value[].readiness.ready": "boolean", "value[].story.goals[].id": "number", "value[].story.goals[].outcome": "string", "value[].story.goals[].via": "string" },
+      "may_be_empty": ["value[].story.criteria[]"],
+      "checks": [
+        { "at": "value[]", "some": { "story.key": "{{story.key}}", "story.version": "{{unticked.version}}" } },
+        { "at": "value[].story.criteria[]", "some": { "text": "It is seeded", "done": true } },
+        { "at": "value[].story.criteria[]", "some": { "text": "It is verified", "done": false } }
+      ]
     },
     {
       "row": "`reeve goal link <id> <KEY> [<KEY> …] --json`",

@@ -1009,8 +1009,8 @@ test('web links: a titled URL on an item, stored trimmed and in the parser\'s fo
   // another item may have the same URL, under any title
   assert.equal(call(['link', 'add', 'GRA-31', '--url', 'https://example.com/wiki/Scenario', '--title', 'Another title', '--json']).status, 0);
   for (const [url, title, message] of [
-    ['ftp://example.com/a', 'A', /not a web address: it must start with/], ['https://user:secret@example.com/a', 'A', /contains a user name or password/],
-    ['example.com/a', 'A', /not a web address/], ['https://', 'A', /cannot be read/], [`https://example.com/${'a'.repeat(1000)}`, 'A', /longer than 1000 characters/],
+    ['ftp://example.com/a', 'A', /a web link's URL must start with http:\/\/ or https:\/\//], ['https://user:secret@example.com/a', 'A', /must not hold a user name or password \(the part before the @\)/],
+    ['example.com/a', 'A', /must start with http/], ['https://', 'A', /is not a valid address: check it for spaces or typos/], ['http://exa mple.com', 'A', /not a valid address/], [`https://example.com/${'a'.repeat(1000)}`, 'A', /must be at most 1000 characters/],
     ['https://example.com/a', '   ', /title must be 1 to 200 characters on one line/], ['https://example.com/a', 'a'.repeat(201), /title must be 1 to 200/],
     ['https://example.com/a', 'two\nlines', /on one line/], ['https://example.com/a', 'a\ttab', /no tab or other control character/],
   ]) {
@@ -1089,9 +1089,9 @@ test('a plan with a bad link is refused whole; a blocking word as a type never r
     /item link "a" relates_to "a": an item cannot have an item link to itself/, /web link "Two" on "a": the plan gives "a" that URL under two titles \("One" and "Two"\); an item has a URL once/,
     /web link "" on "GRA-31": a web link's title must be/, /web link "T" on "nobody": on "nobody" is neither a name in the plan nor an existing item/,
     // a problem is placed by the trimmed title's first 40 characters, never by the URL
-    new RegExp(`web link "${'x'.repeat(40)}" on "GRA-32": not a web address`)]) assert.match(bad.message, want);
+    new RegExp(`web link "${'x'.repeat(40)}" on "GRA-32": a web link's URL must start with http://`)]) assert.match(bad.message, want);
   // as WebLink::new: a bad title is reported alone, whatever the URL is
-  assert.doesNotMatch(bad.message, /on "GRA-31": not a web address/);
+  assert.doesNotMatch(bad.message, /on "GRA-31": a web link's URL/);
   assert.doesNotMatch(bad.message, /ftp:/);
   const many = (n, make) => Array.from({ length: n }, (_, i) => make(i));
   const big = apply({ id: 'p', links: many(501, () => ({ from: 'GRA-31', type: 'relates_to', to: 'GRA-32' })), web_links: many(501, (i) => ({ on: 'GRA-31', title: `T${i}`, url: `https://example.com/${i}` })) });

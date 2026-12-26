@@ -810,12 +810,13 @@ a `validation` error (exit 1) with its message to show:
   is stored trimmed.
 - The URL is `http` or `https`, at most 1 000 characters, with no user name or password in it
   (`https://user:secret@…` is refused: the planner's activity log keeps the URL after the web link
-  is removed). Each fault has its own message, written for the person to read: the text is
-  not a web address (it does not start with `http://` or `https://`), it starts with one but no
-  address can be read from it, it holds a user name or password, or it is longer than 1000
-  characters. (The planner's exact wording is not final; do not match on it.) Show the message you
-  get as it is and ask for a corrected address; do not shorten, strip or rewrite a URL yourself and
-  add it. A planner older than the per-fault messages words all of them as one message. Never add a URL that carries a secret in its path, query or fragment (a signed or
+  is removed). Each fault has its own `validation` message (exit 1) naming the one rule broken:
+  "a web link's URL must start with http:// or https://", "a web link's URL is not a valid address:
+  check it for spaces or typos" (it starts with `http://` or `https://` but does not parse or has
+  no host), "a web link's URL must not hold a user name or password (the part before the @)" and "a
+  web link's URL must be at most 1000 characters". Show the message you get as it is and ask for a
+  corrected address; do not shorten, strip or rewrite a URL yourself and add it. A planner older
+  than the per-fault messages words all of them as one message. Never add a URL that carries a secret in its path, query or fragment (a signed or
   share-token link): removing the web link does not remove it from the log; say why and leave it
   out.
 - An item has the same URL once. The same URL with the same title again changes nothing; with
@@ -859,7 +860,7 @@ the command passes:
 
 | The create passes | The brief starts as |
 |---|---|
-| `--brief-file <brief file>` or `--brief <md>` | that text, an empty one too (`--brief ''`, an empty file, empty standard input): never a template |
+| `--brief-file <brief file>` or `--brief <md>` | that text, an empty one too (`--brief ''`, an empty file, empty standard input): never a template. The CLI sends it as given; the planner stores a whitespace-only brief as empty |
 | `--template <template name>` | the body of the level's template with that name, compared trimmed and without regard to case; a name the level has no template for is a `validation` error ("no initiative brief template is named …") and nothing is created |
 | `--no-template` | empty |
 | none of them | the body of the level's default template; empty when the level has no default |

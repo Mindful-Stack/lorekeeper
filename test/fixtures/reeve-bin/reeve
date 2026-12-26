@@ -239,6 +239,11 @@ if (cmd === 'story ls') for (const n of ['limit', 'offset']) if (f[n] !== undefi
 // Sprint and goal ids are integers, a confidence one of three words and a verdict `<goal id>=<met|partly_met|missed>[:<note>]`:
 // clap's to check, so a malformed one is a usage error (exit 1) and reaches nothing.
 if ((cmd.startsWith('goal ') && cmd !== 'goal add') || (cmd === 'sprint show' && pos.length) || (cmd.startsWith('template ') && pos.length)) if (!/^\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);
+// A template id is an i64 as clap parses it: 01 is 1, and one that does not fit is a usage error.
+if (cmd.startsWith('template ') && pos.length) {
+  if (BigInt(pos[0]) > 9223372036854775807n) usage(`invalid value '${pos[0]}' for '<ID>': number too large to fit in target type`);
+  pos[0] = BigInt(pos[0]).toString();
+}
 // A brief template's level is initiative or epic, and a create takes its body inline or from a file: clap's to check.
 if (f.level !== undefined && !['initiative', 'epic'].includes(f.level)) usage(`invalid value '${f.level}' for '--level <initiative|epic>': \`${f.level}\` is neither initiative nor epic (a story has no brief template)`);
 if (cmd === 'template edit' && !['name', 'body', 'body-file'].some((n) => n in f)) usage('the following required arguments were not provided:\n  <--name <NAME>|--body <BODY>|--body-file <PATH>>');
@@ -383,7 +388,7 @@ const decision8 = { ...decision7, id: 8, title: 'Match by postcode', closed: { a
 const HORIZONS = ['Now', 'Next', 'Later', "Won't do"];
 const NOT_ALLOWED = 'nobody@example.com';
 const stories = {
-  'GRA-31': story('GRA-31', 'Retry failed matches', { epic: 'GRA-20', criteria: [{ text: 'A failed match is retried up to three times', done: false }, { text: 'The third failure is reported to the coordinator', done: false }] }),
+  'GRA-31': story('GRA-31', 'Retry failed matches', { kind: 'chore', epic: 'GRA-20', criteria: [{ text: 'A failed match is retried up to three times', done: false }, { text: 'The third failure is reported to the coordinator', done: false }] }),
   'GRA-32': story('GRA-32', 'Show match history', { epic: 'GRA-20' }),
   // Marked urgent (kb/ADR-0017): its own mark is its urgent source, so `story ls --urgent` lists it.
   'GRA-40': story('GRA-40', 'Matching crashes when a mentor has no timezone', { urgent_mark: { at: NOW, by: 'dan@example.com', reason: 'mentors cannot be matched', expires_at: '2026-11-03T09:00:00Z', active: true, done: false }, urgent_sources: [{ key: 'GRA-40', item: 'story' }] }),
@@ -531,14 +536,14 @@ const resolveRef = (ref, level, st = state) => {
   if (level) return of(level).find((x) => x.key === ref) || of(level).find((x) => x.external_ref === ref);
   return known.find((x) => x.key === ref) || LEVELS.map((l) => of(l).find((x) => x.external_ref === ref)).find(Boolean);
 };
-const anyItem = (ref) => resolveRef(ref, null) || error('not_found', 'not found');
+const anyItem = (ref, st = state) => resolveRef(ref, null, st) || error('not_found', 'not found');
 const LINK_LABELS = { follows: ['follows', 'is followed by'], duplicates: ['duplicates', 'is duplicated by'], relates_to: ['relates to', 'relates to'] }; // read from `from`, read from `to`
 // In the planner's order (handler/item_links.rs item_link_dtos_in): by name (follows, duplicates, relates_to), `out`
 // before `in`, then the other item's key number, then its key text (two prefixes can hold the same number).
 const linksOf = (key, st = state) => (st.links || []).filter((l) => l.from === key || l.to === key)
   .map((l) => {
     const out = l.from === key || l.type === 'relates_to';
-    const other = anyItem(l.from === key ? l.to : l.from);
+    const other = anyItem(l.from === key ? l.to : l.from, st);
     return { type: l.type, direction: out ? 'out' : 'in', label: LINK_LABELS[l.type][out ? 0 : 1], item: { key: other.key, level: kindOf(other), kind: kindOf(other) === 'story' ? other.kind : null, title: other.title } };
   })
   .sort((a, b) => (Object.keys(LINK_LABELS).indexOf(a.type) - Object.keys(LINK_LABELS).indexOf(b.type)) || ((a.direction === 'in') - (b.direction === 'in'))

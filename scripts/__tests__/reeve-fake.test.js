@@ -327,7 +327,7 @@ test('search finds items by title, brief, description or external reference, new
   const hits = call(['search', 'matching', 'queue', '--json']).value;
   assert.deepEqual(hits.map((h) => [h.key, h.item, h.kind, h.matched]), [['GRA-100', 'epic', null, ['brief']], ['GRA-20', 'epic', null, ['title']]]);
   assert.deepEqual(call(['search', 'match', '--json']).value.map((h) => h.key).slice(0, 2), ['GRA-100', 'GRA-46']);
-  assert.equal(call(['search', 'Retry failed', '--json']).value[0].kind, 'story');
+  assert.equal(call(['search', 'Retry failed', '--json']).value[0].kind, 'chore');
   assert.deepEqual(call(['search', 'nothing like this', '--json']).value, []);
   assert.equal(run(['search', '--json']).status, 1); // the text is required
 });
@@ -936,11 +936,11 @@ test('link add, ls and rm: an item link is read from each side, stored once, and
   const call = linkSession();
   const added = call(['link', 'add', 'GRA-32', 'follows', 'GRA-31', '--json']);
   assert.equal(added.status, 0);
-  assert.deepEqual(added.envelope.value, [{ type: 'follows', direction: 'out', label: 'follows', item: { key: 'GRA-31', level: 'story', kind: 'story', title: 'Retry failed matches' } }]);
+  assert.deepEqual(added.envelope.value, [{ type: 'follows', direction: 'out', label: 'follows', item: { key: 'GRA-31', level: 'story', kind: 'chore', title: 'Retry failed matches' } }]);
   assert.deepEqual(call(['link', 'add', 'GRA-32', 'follows', 'GRA-31', '--json']).envelope.value, added.envelope.value, 'a repeat changes nothing');
   // relates-to is one link whichever end adds it, `out` from both sides, and an item of any level takes one
   call(['link', 'add', 'GRA-31', 'relates-to', 'GRA-12', '--json']);
-  assert.deepEqual(call(['link', 'add', 'GRA-12', 'relates-to', 'GRA-31', '--json']).envelope.value, [{ type: 'relates_to', direction: 'out', label: 'relates to', item: { key: 'GRA-31', level: 'story', kind: 'story', title: 'Retry failed matches' } }]);
+  assert.deepEqual(call(['link', 'add', 'GRA-12', 'relates-to', 'GRA-31', '--json']).envelope.value, [{ type: 'relates_to', direction: 'out', label: 'relates to', item: { key: 'GRA-31', level: 'story', kind: 'chore', title: 'Retry failed matches' } }]);
   call(['link', 'add', 'GRA-46', 'duplicates', 'GRA-31', '--json']);
   const listed = call(['link', 'ls', 'GRA-31', '--json']).envelope.value;
   assert.deepEqual(listed.links.map((l) => [l.type, l.direction, l.label, l.item.key, l.item.level]), [
@@ -1534,4 +1534,34 @@ test('template edit with only --body-file is a change', () => {
   runIn(log, templateArgs('initiative', 'Scenario', 'body'), ADMIN);
   const r = runIn(log, ['template', 'edit', '1', '--version', '1', '--body-file', '-', '--json'], ADMIN, 'new body\n');
   assert.deepEqual([r.status, r.envelope.value.body, r.envelope.value.version], [0, 'new body\n', 2]);
+});
+test('a template id is read as clap reads an i64: 01 is 1, and one out of range is a usage error', () => {
+  const log = freshLog();
+  runIn(log, templateArgs('initiative', 'Scenario', 'body'), ADMIN);
+  assert.equal(runIn(log, ['template', 'show', '01', '--json']).envelope.value.id, 1);
+  assert.equal(runIn(log, ['template', 'rm', '01', '--json'], ADMIN).status, 0);
+  assert.deepEqual(runIn(log, ['template', 'ls', '--json']).envelope.value, [], 'removing 01 removed template 1');
+  const big = spawnSync(fake, ['template', 'rm', '9223372036854775808', '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log, ...ADMIN } });
+  assert.equal(big.status, 1);
+  assert.match(big.stderr, /number too large to fit in target type/);
+});
+test('a link receipt reads its targets from the state it was written under, not the startup snapshot', () => {
+  const call = linkSession();
+  call(['story', 'edit', 'GRA-32', '--version', '1', '--kind', 'bug', '--json']);
+  assert.equal(call(['link', 'add', 'GRA-31', 'relates-to', 'GRA-32', '--json']).envelope.value[0].item.kind, 'bug');
+});
+test('a template id is read as clap reads an i64: 01 is 1, and one out of range is a usage error', () => {
+  const log = freshLog();
+  runIn(log, templateArgs('initiative', 'Scenario', 'body'), ADMIN);
+  assert.equal(runIn(log, ['template', 'show', '01', '--json']).envelope.value.id, 1);
+  assert.equal(runIn(log, ['template', 'rm', '01', '--json'], ADMIN).status, 0);
+  assert.deepEqual(runIn(log, ['template', 'ls', '--json']).envelope.value, [], 'removing 01 removed template 1');
+  const big = spawnSync(fake, ['template', 'rm', '9223372036854775808', '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log, ...ADMIN } });
+  assert.equal(big.status, 1);
+  assert.match(big.stderr, /number too large to fit in target type/);
+});
+test('a link receipt reads its targets from the state it was written under, not the startup snapshot', () => {
+  const call = linkSession();
+  call(['story', 'edit', 'GRA-32', '--version', '1', '--kind', 'bug', '--json']);
+  assert.equal(call(['link', 'add', 'GRA-31', 'relates-to', 'GRA-32', '--json']).envelope.value[0].item.kind, 'bug');
 });

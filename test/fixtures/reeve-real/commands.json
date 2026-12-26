@@ -316,9 +316,9 @@
       "row": "`reeve link ls <KEY> --json`",
       "argv": ["link", "ls", "{{story.key}}", "--json"],
       "checks": [
-        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "label": "relates to", "item.key": "{{initiative.key}}", "item.level": "initiative" } },
-        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{epic.key}}", "item.level": "epic" } },
-        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{shot.story}}", "item.level": "story" } },
+        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "label": "relates to", "item.key": "{{initiative.key}}", "item.level": "initiative", "item.kind": null } },
+        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{epic.key}}", "item.level": "epic", "item.kind": null } },
+        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{shot.story}}", "item.level": "story", "item.kind": "chore" } },
         { "at": "value.web_links[]", "some": { "title": "Skill smoke story page", "url": "https://example.com/skill-smoke/story" } },
         { "at": "value.web_links[]", "some": { "title": "Skill smoke extra page", "url": "https://example.com/skill-smoke/extra" } }
       ],

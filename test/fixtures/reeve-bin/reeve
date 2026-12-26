@@ -51,7 +51,10 @@
 // `kind`, `delivery`, `reversibility` or `type` are the CLI's own `internal` error, nothing sent; a number, a boolean
 // or (where the field is required) a null where a string goes is read as its text, as YAML reads any scalar.
 // Brief templates (Reeve CLI 0.9.0): `template ls [--level initiative|epic]`, `template show <ID>`, and an admin's
-// `template create|edit|rm|default`, kept in the state file; nothing is seeded. The fake stands for a member's token,
+// `template create|edit|rm|default`, kept in the state file; nothing is seeded, except under REEVE_FAKE_TEMPLATES=1 (GRA-916):
+// initiative templates Scenario (the default) and Bet, an epic template Outline (the default), initiative GRA-14 and epic
+// GRA-23 whose briefs are the default template's text, unfilled, GRA-15 with an empty brief and GRA-16 holding the text of
+// the non-default Bet. The fake stands for a member's token,
 // so the four writes answer `forbidden`, exit 2; REEVE_FAKE_ROLE=admin makes it an admin's (`auth status` says so) and
 // the writes follow the planner's rules (handler/brief_templates.rs): a name of 1 to 100 characters on one line, unique
 // at its level whatever its case; a body that is not blank; a create that is there with the same body changes nothing
@@ -72,14 +75,29 @@ const log = process.env.REEVE_FAKE_LOG;
 // Logged only once the call passed validation, so a malformed call never satisfies a log expectation.
 // `apply` logs the plan it read after its argv, as compact JSON, so a scenario can see what the plan carried.
 let logged = () => argv.join(' ');
-const logCall = () => { if (log) fs.appendFileSync(log, logged().replace(/[\r\n\u2028\u2029\u0085]+/g, ' ') + '\n'); };
+// An initiative or epic create/edit that passes `--brief-file` logs a second line, `brief-content <cmd> <JSON text>`, so a
+// scenario can see which headings the brief was laid out by (GRA-916). It starts with no command word, so no
+// `^<cmd> ` expectation or rejection sees it.
+let briefLine = null;
+const logCall = () => {
+  if (!log) return;
+  const flat = (t) => t.replace(/[\r\n\u2028\u2029\u0085]+/g, ' ');
+  fs.appendFileSync(log, flat(logged()) + '\n' + (briefLine ? flat(briefLine) + '\n' : ''));
+};
 
 // Per-run state next to the log: { next, creates: { <idempotency key>: <response value> } (an item create's under
 // `<level> <idempotency key>`, `createKey`),
 // items: { <KEY>: <the item as last written> }, decisions: { <id>: <the decision as last linked> } }. Updates
 // run under an exclusive lock file, so parallel calls neither share an id nor lose a replay entry.
+// REEVE_FAKE_TEMPLATES=1: what a planner with brief templates marked holds (GRA-916). The bodies are what an admin wrote.
+const SEED_TEMPLATES = [
+  { id: 1, level: 'initiative', name: 'Scenario', body: '## Audience\n\nWho this is for.\n\n## Problems\n\nWhat goes wrong today.\n\n## Outcomes\n\nWhat is true when it is done.\n', is_default: true, version: 1 },
+  { id: 2, level: 'initiative', name: 'Bet', body: '## Bet\n\nWhat we think is true.\n\n## Evidence\n\nWhy.\n', is_default: false, version: 1 },
+  { id: 3, level: 'epic', name: 'Outline', body: '## Done looks like\n\nWhat a user can do.\n\n## Boundaries\n\nWhat is out.\n', is_default: true, version: 1 },
+];
+const freshState = () => ({ next: 100, creates: {}, ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { templates: JSON.parse(JSON.stringify(SEED_TEMPLATES)), next_template: SEED_TEMPLATES.length } : {}) });
 function withState(fn) {
-  if (!log) return fn({ next: 100, creates: {} }); // no log, no run: nothing to replay
+  if (!log) return fn(freshState()); // no log, no run: nothing to replay
   const file = `${log}.state`;
   const lock = `${file}.lock`;
   for (let tries = 0; ; tries++) {
@@ -90,7 +108,7 @@ function withState(fn) {
   }
   try {
     let state;
-    try { state = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { state = { next: 100, creates: {} }; }
+    try { state = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { state = freshState(); }
     const result = fn(state);
     fs.writeFileSync(file, JSON.stringify(state));
     return result;
@@ -109,6 +127,9 @@ if (!argv.includes('--json')) error('validation', 'the fake planner answers --js
 // `--json` is a global flag taken once (crates/reeve/src/lib.rs): check it before it is filtered out of the words.
 if (argv.filter((a) => a === '--json').length > 1) usage("the argument '--json' cannot be used multiple times");
 const words = argv.filter((a) => a !== '--json');
+// REEVE_FAKE_OLD_CLI=1: a CLI older than 0.9.0 has no `template` command: clap's usage error, no envelope, exit 1 (GRA-916).
+// An unknown subcommand is logged, unlike a malformed call: the scenario counts the attempts the skill makes.
+if (process.env.REEVE_FAKE_OLD_CLI === '1' && words[0] === 'template') { logCall(); usage(`unrecognized subcommand 'template'`); }
 
 const DISCOVERY = { pos: 1, val: ['version'], bool: ['complete', 'reopen'], req: ['version'] };
 const PROMISE = { pos: 1, val: ['on', 'to'], bool: ['clear'] };
@@ -262,6 +283,7 @@ const readText = (file) => {
   try { return fs.readFileSync(file === '-' ? 0 : file, 'utf8'); } catch (e) { return error('internal', `reading ${file}: ${e.message}`); }
 };
 for (const name of ['brief', 'description', 'body']) if (f[`${name}-file`] !== undefined) f[name] = readText(f[`${name}-file`]);
+if (/^(?:initiative|epic) (?:create|edit)$/.test(cmd) && f['brief-file'] !== undefined) briefLine = `brief-content ${cmd} ${JSON.stringify(f.brief)}`;
 // The CLI parses the plan into the wire type before sending it (crates/reeve-protocol/src/plan.rs, serde over YAML),
 // so what does not fit is its own `internal` error and is never sent. Per field: 'string' is required, 'string?' may
 // be left out or null, 'strings' is a list of strings (an empty list when left out, never null), 'date?' an optional
@@ -363,6 +385,10 @@ const story = (key, title, o = {}) => ({ key, title, kind: 'story', epic: null, 
 const initiatives = {
   'GRA-12': initiative('GRA-12', 'Faster mentor matching', { brief: 'Mentees wait too long for a mentor.', horizon: 'Next', owner: 'dan@example.com', version: 3 }),
   'GRA-13': initiative('GRA-13', 'Mentor onboarding', { brief: 'New mentors get started without help.', horizon: 'Now', owner: 'sam@example.com' }),
+  // REEVE_FAKE_TEMPLATES=1: an initiative whose brief is the default template's text, nothing filled in.
+  ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { 'GRA-14': initiative('GRA-14', 'Mentor feedback loop', { brief: SEED_TEMPLATES[0].body, horizon: 'Next', owner: 'dan@example.com' }) } : {}),
+  // GRA-15: an empty brief (the default applies); GRA-16: the text of Bet, a template that is not the default (its layout stays).
+  ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { 'GRA-15': initiative('GRA-15', 'Mentor exit interviews', { horizon: 'Next', owner: 'dan@example.com' }), 'GRA-16': initiative('GRA-16', 'Mentee referrals', { brief: SEED_TEMPLATES[1].body, horizon: 'Later', owner: 'dan@example.com' }) } : {}),
 };
 const epics = {
   'GRA-20': epic('GRA-20', 'Matching queue', { brief: 'Match mentors through a queue.', initiative: 'GRA-12', version: 2 }),
@@ -373,6 +399,7 @@ const epics = {
   // that was OLD-1 too, so `OLD-1` names the epic by its key and the story by its external reference.
   ...(process.env.REEVE_FAKE_COLLISION === '1' ? { 'OLD-1': epic('OLD-1', 'Legacy matching', { brief: 'Matching as it was before the queue.' }) } : {}),
   'GRA-22': epic('GRA-22', 'Session feedback', { brief: 'Mentees rate each mentoring session after it ends.', external_ref: 'PRM-1', promise: { fact: { on: '2026-11-17', by: 'dan@example.com', at: NOW, to: 'the mentoring board' }, due: 'next_sprint', past: false } }),
+  ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { 'GRA-23': epic('GRA-23', 'Feedback digest', { brief: SEED_TEMPLATES[2].body, initiative: 'GRA-14' }) } : {}),
 };
 const decision7 = { id: 7, on: 'GRA-20', on_type: 'epic', title: 'Queue or cron', decider: 'dan@example.com', due: null, reversibility: null, record: null, pr_url: null, check: { kind: 'unchecked' }, checked_at: null, closed: null, created_at: NOW, version: 1 };
 // Closed without a record: listed by `decision ls`, never open, never a readiness reason (kb/ADR-0003 R3).

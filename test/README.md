@@ -248,7 +248,10 @@ Answers use the planner's wire shapes:
   and a name keeps its level. `REEVE_FAKE_COLLISION=1` adds epic `OLD-1` (a key from an earlier
   prefix) and story GRA-49 migrated from a ticket that was `OLD-1` too, the one case where the two
   scopes name different items;
-- brief templates (reeve-planner 0.9.0): nothing is seeded; `template ls [--level initiative|epic]`
+- brief templates (reeve-planner 0.9.0): nothing is seeded unless `REEVE_FAKE_TEMPLATES=1` (GRA-916), which
+  adds initiative templates `Scenario` (the default) and `Bet`, an epic template `Outline` (the default),
+  initiative `GRA-14` and epic `GRA-23` (under GRA-14) whose briefs are the default template's text with
+  nothing filled in (the planner's `empty_brief` does not report them), also with no `REEVE_FAKE_LOG`; `REEVE_FAKE_OLD_CLI=1` answers every `template` call as a CLI older than 0.9.0 does (clap's usage error, exit 1, no envelope); an initiative or epic `create`/`edit` with `--brief-file` logs a second line, `brief-content <cmd> <JSON text>`, so a scenario sees the headings used; `template ls [--level initiative|epic]`
   and `template show <ID>` read the run's state file, and `template create|edit|rm|default` write
   it under the planner's rules (a name of 1 to 100 characters on one line, one per level whatever
   its case; a body that is not blank; a create that is there with the same body changes nothing; an

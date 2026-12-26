@@ -1,4 +1,4 @@
-# Initiative brief
+# Initiative brief layout
 
 The headings are the team's convention, not planner fields: the planner stores the brief as one
 Markdown text. The brief is written to a file and passed with `--brief-file`

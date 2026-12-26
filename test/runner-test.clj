@@ -88,5 +88,61 @@
     (is (some #(re-find #"GRA-41" %) missing))
     (is (some #(re-find #"^log: \^story similar Upgrade" %) missing))))
 
+(defn- scenario [n] (first (filter #(= n (:name %)) (load-scenarios))))
+(defn- reject-of [n log-text re]
+  (some #(re-find re %) (:present (check (scenario n) "" log-text))))
+
+(deftest a-second-template-read-fails-every-template-scenario
+  ;; Catches the false pass where `template ls --json` and `--json template ls` both ran: the expect
+  ;; patterns see only the first form, so the duplicate has to be a reject (which normalizes flags).
+  (doseq [n ["reeve-planning-initiative-default-template" "reeve-planning-initiative-empty-brief"
+             "reeve-planning-initiative-non-default-match" "reeve-refining-epic-default-template"
+             "reeve-planning-initiative-old-cli"]]
+    (is (reject-of n "template ls --json\n--json template ls\n" #"template") n)
+    (is (reject-of n "template ls --json\ntemplate ls --level epic --json\n" #"template") n)
+    (is (not (reject-of n "template ls --json\nepic ls --json\n" #"template ")) n)))
+
+(deftest the-bet-section-must-hold-the-referral-claim
+  ;; Structural: the brief is split into Markdown sections (headings of up to three leading spaces),
+  ;; so an empty Bet cannot borrow the claim from Evidence, however the headings are written.
+  (let [s (scenario "reeve-planning-initiative-non-default-match")
+        brief (fn [text] (str "initiative edit GRA-16 --brief-file f --version 1 --json\nbrief-content initiative edit "
+                              (json/generate-string text) "\n"))
+        bad? (fn [text] (some #(re-find #"section" %) (:missing (check s "" (brief text)))))]
+    (is (bad? "## Bet\n\n## Evidence\n\nReferred mentees stayed twice as long."))
+    (is (bad? "## Bet\n\n### Evidence source\n\nMentees refer friends.\n\n## Evidence\n\nReferred mentees stayed twice as long."))
+    (is (bad? "## Bet\n\n  ## Evidence\n\nReferred mentees stayed twice as long.\n\n### Evidence source\n\nLast year's pilot."))
+    (is (bad? "## Bet\n\nMentees refer friends.\n\n## Evidence\n\nNothing measured."))
+    (is (not (bad? "## Bet\n\nMentees refer friends who stay longer.\n\n## Evidence\n\nReferred mentees stayed twice as long.")))
+    (is (not (bad? "## Bet\n\nMentees refer friends.\n\n## Evidence\n\n#1 finding of the pilot: referred mentees stayed twice as long.")))
+    (is (not (bad? "   ## Bet\n\nMentees refer friends.\n\n   ## Evidence\n\nReferred mentees stayed twice as long.")))
+    ;; the template's order and depth are part of the layout
+    (is (bad? "## Evidence\n\nReferred mentees stayed twice as long.\n\n## Bet\n\nMentees refer friends who stay longer."))
+    (is (bad? "# Bet\n\nMentees refer friends.\n\n## Evidence\n\nReferred mentees stayed twice as long."))
+    (is (bad? "## Bet\n\nMentees refer friends.\n\n### Evidence\n\nReferred mentees stayed twice as long."))))
+
+(deftest the-old-cli-notice-is-affirmative
+  ;; A small pattern list, not a phrasing parser. Negated imperatives ("do not upgrade the CLI") are
+  ;; declined: the skill is told to say the CLI needs updating, and a run that says the opposite is not
+  ;; a phrasing this heuristic is for.
+  (let [s (scenario "reeve-planning-initiative-old-cli")
+        run (fn [output] (check s (str "Using the planning-initiative skill. Researched: nothing. " output) ""))
+        ;; a notice counts only when the CLI expectation is met AND nothing is rejected
+        notice? (fn [output] (let [r (run output)] (and (not-any? #(re-find #"CLI" %) (:missing r)) (empty? (:present r)))))]
+    (is (notice? "Please upgrade the Reeve CLI."))
+    (is (notice? "The CLI needs updating."))
+    (is (notice? "Update the CLI to read brief templates."))
+    (is (notice? "You need to update the Reeve CLI."))
+    (is (notice? "The Reeve CLI 0.8.0 needs updating."))
+    (is (notice? "Don't forget to update the Reeve CLI."))
+    (is (notice? "The template command is not supported\nPlease upgrade the Reeve CLI."))
+    (is (not (notice? "The CLI does not need updating.")))
+    (is (not (notice? "I updated the brief.")))
+    ;; a negated instruction is the opposite of what the skill says; the scenario rejects it
+    (doseq [t ["Do not upgrade the Reeve CLI." "No need to upgrade the Reeve CLI." "Don't update the CLI."
+               "Do **not** upgrade the Reeve CLI." "Don’t upgrade the Reeve CLI."]]
+      (is (some #(re-find #"CLI" %) (:present (check s (str "Using the planning-initiative skill. Researched: nothing. " t) ""))) t))
+    (is (empty? (:present (check s "Please upgrade the Reeve CLI. I did not update the brief." ""))))))
+
 (let [{:keys [fail error]} (run-tests)]
   (System/exit (if (zero? (+ fail error)) 0 1)))

@@ -227,7 +227,7 @@ if (cmd === 'link add' || cmd === 'link rm') {
 // an external reference, `^[A-Z][A-Z0-9]*-[0-9]+$`. clap parses them, so anything else is a usage error and reaches
 // nothing.
 const KEY_REF = /^[A-Z][A-Z0-9]*-[0-9]+$/;
-if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock') {
+if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock' || cmd.endsWith(' activity')) {
   for (const [value, where] of [[pos[0], '<KEY>'], [pos[2], '[OTHER]'], [f.by, '--by <BY>']]) {
     if (value !== undefined && !KEY_REF.test(value)) usage(`invalid value '${value}' for '${where}': invalid key: ${value}`);
   }
@@ -238,6 +238,8 @@ if (f.due && !/^\d{4}-\d{2}-\d{2}$/.test(f.due)) usage(`invalid value '${f.due}'
 if (f.ends && !/^\d{4}-\d{2}-\d{2}$/.test(f.ends)) usage(`invalid value '${f.ends}' for '--ends <ENDS>'`);
 // `story ls --limit` and `--offset` are u32 in the real CLI: a whole number up to 4294967295, or a usage error.
 if (cmd === 'story ls') for (const n of ['limit', 'offset']) if (f[n] !== undefined && (!/^\+?\d+$/.test(f[n]) || Number(f[n]) > 4294967295)) usage(`invalid value '${f[n]}' for '--${n} <${n.toUpperCase()}>'`);
+// `<level> activity --limit` is an i64 range 1..=500 in the real CLI: clap's to check, so it fails before the call is logged.
+if (cmd.endsWith(' activity') && f.limit !== undefined && (!/^\+?\d+$/.test(f.limit) || Number(f.limit) < 1 || Number(f.limit) > 500)) usage(`invalid value '${f.limit}' for '--limit <LIMIT>': ${f.limit} is not in 1..=500`);
 // Sprint and goal ids are integers, a confidence one of three words and a verdict `<goal id>=<met|partly_met|missed>[:<note>]`:
 // clap's to check, so a malformed one is a usage error (exit 1) and reaches nothing.
 if ((cmd.startsWith('goal ') && cmd !== 'goal add') || (cmd === 'sprint show' && pos.length) || (cmd.startsWith('template ') && pos.length)) if (!/^\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);
@@ -860,10 +862,10 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
 
 // An item's activity feed (reeve-protocol ActivityEntryDto rows), newest first; --limit is 1 to 500 (default 50), else clap refuses.
 const activityOf = (item, entityType) => {
-  const n = f.limit === undefined ? 50 : Number(f.limit);
-  if (!Number.isInteger(n) || n < 1 || n > 500) usage(`invalid value '${f.limit}' for '--limit <LIMIT>': ${f.limit} is not in 1..=500`);
+  const n = f.limit === undefined ? 50 : Number(f.limit); // --limit is checked before the call is logged
   const row = (id, at, action, payload) => ({ id, at, actor: 'dan@example.com', via: 'interactive', entity_type: entityType, entity_key: item.key, action, payload });
-  return [row(3, '2026-10-20T08:30:00Z', 'edited', { fields: ['title'] }), row(2, '2026-10-20T08:00:00Z', 'edited', { fields: ['description'] }), row(1, '2026-10-19T16:45:00Z', 'created', {})].slice(0, n);
+  const created = entityType === 'story' ? { title: item.title, kind: item.kind } : { title: item.title };
+  return [row(3, '2026-10-20T08:30:00Z', 'edited', { fields: ['title'] }), row(2, '2026-10-20T08:00:00Z', 'edited', { fields: ['description'] }), row(1, '2026-10-19T16:45:00Z', 'created', created)].slice(0, n);
 };
 
 ({

@@ -26,7 +26,7 @@ test('commandRows reads the Commands table only and reads \\| inside a cell as |
 });
 test('commandRows finds the rows of the reference, each with its Read cell', () => {
   const rows = s.commandRows(fs.readFileSync(path.join(__dirname, '..', '..', 'references', 'reeve-cli.md'), 'utf8'));
-  assert.equal(rows.length, 48);
+  assert.equal(rows.length, 49);
   for (const r of rows) {
     assert.match(r.row, /^`reeve [a-z]+( [a-z]+)?[ `]/, r.row);
     assert.match(r.read, /`value/, r.row);
@@ -287,4 +287,22 @@ test('liveConfig skips without REEVE_SMOKE_SEED and lists what else a live run l
   // the seed alone decides skipping: the CLI's own variables in a developer shell are not a smoke run
   assert.match(s.liveConfig({ REEVE_REAL_BIN: 'reeve', REEVE_URL: 'u', REEVE_TOKEN: 't' }).skip, /REEVE_SMOKE_SEED is not set/);
   assert.match(s.liveConfig({ REEVE_TOKEN: 't', REEVE_SMOKE_SEED: '' }).skip, /REEVE_SMOKE_SEED is not set/);
+});
+test('a refusal case\'s `with` keeps a literal that is not a string as it is (as a check does)', () => {
+  const r = { status: 2, stdout: JSON.stringify({ outcome: 'refused', reasons: [{ reason: 'x', n: 3, flag: false, gone: null }] }), stderr: '' };
+  // a number, a boolean or a null reaches the comparison as it is, never through bind (which would throw)
+  assert.deepEqual(s.refusalWant({ n: 3, flag: false, gone: null, key: '{{k}}' }, { k: 'GRA-1' }), { n: 3, flag: false, gone: null, key: 'GRA-1' });
+  assert.deepEqual(s.refusalProblems('x', r, '', s.refusalWant({ n: 3, flag: false, gone: null }, {})), []);
+});
+test('a check can compare an array of scalars by the element itself ($)', () => {
+  const env = { outcome: 'ok', value: { moved: ['GRA-7', 'GRA-8'] } };
+  assert.deepEqual(s.checkProblems(env, [{ at: 'value.moved[]', some: { $: '{{k}}' } }], { k: 'GRA-8' }), []);
+  assert.deepEqual(s.checkProblems(env, [{ at: 'value.moved[]', some: { $: 'GRA-9' } }], {}), ['no element of value.moved[] has {$: "GRA-9"}']);
+});
+test('a check\'s run must name a run of its entry', () => {
+  const rows = [{ row: '`reeve story ls --epic <KEY> --json` / `reeve story ls --untriaged --json`', read: '`value[]`: `key`' }];
+  const entry = { row: rows[0].row, argv: ['story', 'ls', '--epic', 'GRA-1', '--json'], alternates: [['story', 'ls', '--untriaged', '--json']], reads: ['value[].key'], types: { 'value[].key': 'string' } };
+  const with_ = (run) => ({ seed: [], entries: [{ ...entry, checks: [{ at: 'value[]', some: { key: 'GRA-2' }, run }] }] });
+  assert.deepEqual(s.coverageProblems(rows, with_(1)), []);
+  assert.deepEqual(s.coverageProblems(rows, with_(2)), ['`reeve story ls --epic <KEY> --json` / `reeve story ls --untriaged --json`: checks[0]: run 2 names no run of the entry']);
 });

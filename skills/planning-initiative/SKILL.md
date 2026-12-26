@@ -132,7 +132,8 @@ argument.
    elsewhere, even under another initiative, may already cover it; say which key and reuse it
    rather than duplicate it. Read an epic hit with `reeve epic show <KEY> --json` before reusing it,
    as the reference's *Search before creating* says; a closed one is handled as *Closed epics* below
-   says, never reused. Show them, and write the ones confirmed as rule 1 says (epics and
+   says, never reused, and one whose answer has no `closed` (an older CLI) is reused only when
+   `reeve epic ls --json` lists it. Show them, and write the ones confirmed as rule 1 says (epics and
    briefs the request names are confirmed by it). Two or more go into ONE plan, as the
    reference's *Plans* section says: plan epics
    `{"name": "<name>", "title": "<title>", "initiative": "<KEY>", "brief": "<md>"}`, written as
@@ -140,8 +141,10 @@ argument.
    then `reeve apply <plan file> --json` once; read each epic's key from `value.items[]` by its
    name. A single epic is its single create, its brief written to a file first:
    `reeve epic create --initiative <KEY> --title <title> --brief-file <brief file> --idempotency-key planning-initiative:<KEY>:<run_id>:<n> --json`.
-   A refused plan writes nothing: show every problem the `validation` message lists and apply
-   again only as the reference says.
+   A plan refused with a `validation` error wrote nothing: show every problem its message lists
+   and apply again only as the reference says. An `epic_closed` refusal may follow a partial
+   write: report the plan as possibly partly written, keep its id, and correct it and apply it
+   again under that id as the reference's *Plans* says.
 8. **Discovery mark.** Ask whether discovery is complete, or take the answer the request gave;
    only on yes run `reeve initiative discovery <KEY> --complete --version <latest version> --json`.
    No answer in a session that cannot ask leaves discovery open (not a stop: nothing is written).

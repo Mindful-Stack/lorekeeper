@@ -1659,3 +1659,43 @@ test('REEVE_FAKE_CLOSED=1 seeds GRA-23, closed as merged into GRA-20 under GRA-1
   assert.equal(run(['epic', 'show', 'GRA-23', '--json'], env).envelope.value.closed.resolution, 'merged');
   assert.equal(run(['epic', 'show', 'GRA-23', '--json']).envelope.code, 'not_found', 'only with the flag');
 });
+
+// Codex round 3 on lorekeeper#75 (GRA-570).
+test('an epic named by its external reference is resolved: a story created or moved through the alias is stored under the key, and refused once the epic closes', () => {
+  const call = session();
+  const made = call(['story', 'create', '--epic', 'PRM-1', '--title', 'Rate a session', '--kind', 'story', '--idempotency-key', KEY, '--json']);
+  assert.deepEqual([made.status, made.value.epic], [0, 'GRA-22']);
+  const moved = call(['story', 'edit', 'GRA-44', '--epic', 'PRM-1', '--version', '1', '--json']);
+  assert.deepEqual([moved.status, call(['story', 'show', 'GRA-44', '--json']).value.epic], [0, 'GRA-22']);
+  for (const k of [made.value.key, 'GRA-44']) call(['story', 'mv', k, 'done', '--resolution', 'dropped', '--json']);
+  assert.equal(call(['epic', 'close', 'GRA-22', '--resolution', 'dropped', '--json']).status, 0);
+  const create = call(['story', 'create', '--epic', 'PRM-1', '--title', 'Rate a mentor', '--kind', 'story', '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:2', '--json']);
+  assert.deepEqual([create.status, create.reasons], [2, [{ reason: 'epic_closed', epic: 'GRA-22' }]]);
+  const edit = call(['story', 'edit', 'GRA-43', '--epic', 'PRM-1', '--version', '1', '--json']);
+  assert.deepEqual([edit.status, edit.reasons], [2, [{ reason: 'epic_closed', epic: 'GRA-22' }]]);
+});
+test('a plan name an earlier apply of the plan made into an epic is checked: once that epic closes, a new story under the name is refused before any write', () => {
+  const log = freshLog();
+  const plan = { id: 'planning-initiative:GRA-12:0a1b2c3d:4', epics: [{ name: 'home', title: 'Home epic', initiative: 'GRA-12' }] };
+  const first = applyIn(log, plan);
+  const home = first.value.items[0].key;
+  assert.equal(runIn(log, ['epic', 'close', home, '--resolution', 'dropped', '--json']).status, 0);
+  const more = applyIn(log, { ...plan, stories: [{ name: 's', title: 'Under home', epic: 'home', criteria: ['x'] }] });
+  assert.deepEqual([more.status, more.reasons], [2, [{ reason: 'epic_closed', epic: home }]]);
+  assert.ok(!runIn(log, ['story', 'ls', '--epic', home, '--json']).envelope.value.length, 'no story was written');
+});
+test('a create replayed by its key answers the item as it is now, not as it was made', () => {
+  const call = session();
+  const made = call(['story', 'create', '--epic', 'GRA-21', '--title', 'Profile photo', '--kind', 'story', '--idempotency-key', KEY, '--json']).value;
+  call(['story', 'mv', made.key, 'done', '--resolution', 'dropped', '--json']);
+  assert.equal(call(['epic', 'close', 'GRA-21', '--resolution', 'completed', '--json']).status, 0);
+  const replay = call(['story', 'create', '--epic', 'GRA-21', '--title', 'Profile photo', '--kind', 'story', '--idempotency-key', KEY, '--json']).value;
+  const now = call(['story', 'show', made.key, '--json']).value;
+  assert.deepEqual([replay.key, replay.delivery, replay.resolution, replay.version], [now.key, 'done', 'dropped', now.version]);
+  const ekey = 'planning-initiative:GRA-12:0a1b2c3d:7';
+  const epicArgs = ['epic', 'create', '--initiative', 'GRA-12', '--title', 'Later epic', '--brief', 'b', '--idempotency-key', ekey, '--json'];
+  const e = call(epicArgs).value;
+  call(['epic', 'close', e.key, '--resolution', 'dropped', '--json']);
+  const again = call(epicArgs).value;
+  assert.deepEqual([again.key, again.closed && again.closed.resolution, again.version], [e.key, 'dropped', e.version + 1]);
+});

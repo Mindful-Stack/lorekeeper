@@ -225,6 +225,7 @@ function coverageProblems(rows, fixture) {
         if (c.at.endsWith('[]')) {
           if (!e.reads.some((r) => r === c.at || r.startsWith(`${c.at}.`))) problems.push(`${at}: ${c.at} names no array the entry reads`);
         } else if (!e.reads.some((r) => r.startsWith(`${c.at}.`))) problems.push(`${at}: ${c.at} names no object the entry reads a field of (an array's path ends in [])`);
+        if ('run' in c && (where !== 'checks' || !Number.isInteger(c.run) || c.run < 0 || c.run >= runsOf(e).length)) problems.push(`${at}: run ${JSON.stringify(c.run)} names no run of the entry`);
         if (kinds.length !== 1) problems.push(`${at} needs exactly one of ${CHECK_KINDS.join(', ')}`);
         else if (!c[kinds[0]] || typeof c[kinds[0]] !== 'object' || !Object.keys(c[kinds[0]]).length) problems.push(`${at}: ${kinds[0]} needs at least one field to compare`);
       });
@@ -312,9 +313,11 @@ function checkProblems(env, checks, scope) {
   for (const c of checks || []) {
     const kind = CHECK_KINDS.find((k) => k in c);
     const want = Object.entries(c[kind]).map(([field, v]) => [field, typeof v === 'string' ? boundValue(v, own) : v]);
+    // `$` is the element itself, for an array of scalars (`value.moved[]`, a list of keys).
+    const fieldOf = (x, field) => (field === '$' ? x : valueAt(x, field));
     const shown = `{${want.map(([field, v]) => `${field}: ${JSON.stringify(v)}`).join(', ')}}`;
     const elements = valuesAt(env, c.at);
-    const hits = elements.filter((x) => want.every(([field, v]) => valueAt(x, field) === v)).length;
+    const hits = elements.filter((x) => want.every(([field, v]) => fieldOf(x, field) === v)).length;
     if (kind === 'some' && hits === 0) problems.push(`no element of ${c.at} has ${shown}`);
     if (kind === 'none' && hits > 0) problems.push(`${hits} element(s) of ${c.at} have ${shown}, expected none`);
     if (kind === 'all' && (hits !== elements.length || !elements.length)) problems.push(`${hits} of ${elements.length} element(s) of ${c.at} have ${shown}, expected every one of at least one`);
@@ -412,6 +415,9 @@ function fakeProblems(entry, realEnvelope, r) {
 // case's `with`, bound on that side) is given, one such reason carries each of its fields with that value.
 // PROPERTY: an ok answer, another reason, a reason without the wanted field values or another exit status is a problem;
 // `fix` (the fake's) is appended to each.
+// A refusal case's `with`, bound on one side: a string as a check's value is (a lone placeholder keeps its type), any
+// other literal (a number, a boolean, null) as it is.
+const refusalWant = (spec, scope) => Object.fromEntries(Object.entries(spec || {}).map(([k, v]) => [k, typeof v === 'string' ? boundValue(v, scope) : v]));
 function refusalProblems(reason, r, fix = '', want = {}) {
   const env = envelopeOf(r.stdout);
   const tail = fix ? `; ${fix}` : '';
@@ -490,8 +496,10 @@ function runSmoke({ fixture, real, fake, scope, fakeScope = {}, expect = true, o
         try { return check(env, scopes[side]); } catch (e) { return [e.message]; }
       };
       const blame = (side) => (p) => (side === 'fake' ? `fake: ${p}; ${FIX_FAKE}` : `real: ${p}`);
-      if (!rp.length) problems.push(...contents('real', realEnv, (env, sc) => checkProblems(env, entry.checks, sc)).map(blame('real')));
-      if (fakeOk) problems.push(...contents('fake', fakeEnv, (env, sc) => checkProblems(env, entry.checks, sc)).map(blame('fake')));
+      // A check with `run` holds for that run only (0: argv, 1: the first alternate), for a form whose answer differs.
+      const checks = (entry.checks || []).filter((c) => c.run === undefined || c.run === j);
+      if (!rp.length) problems.push(...contents('real', realEnv, (env, sc) => checkProblems(env, checks, sc)).map(blame('real')));
+      if (fakeOk) problems.push(...contents('fake', fakeEnv, (env, sc) => checkProblems(env, checks, sc)).map(blame('fake')));
       if (entry.replay) {
         const [r2, f2] = [!rp.length && run(real, rArgv), fakeOk && run(fake, fArgv)];
         record(`${name}-replay`, { row: entry.row, real: r2 ? { argv: rArgv, ...r2 } : null, fake: f2 ? { argv: fArgv, ...f2 } : null });
@@ -515,7 +523,7 @@ function runSmoke({ fixture, real, fake, scope, fakeScope = {}, expect = true, o
     let fArgv;
     let rWant;
     let fWant;
-    const wantOn = (scope) => Object.fromEntries(Object.entries(x.with || {}).map(([k, v]) => [k, boundValue(v, scope)]));
+    const wantOn = (scope) => refusalWant(x.with, scope);
     try { rArgv = bind(x.argv, scopes.real); fArgv = bind(x.argv, scopes.fake); rWant = wantOn(scopes.real); fWant = wantOn(scopes.fake); } catch (e) { results.push({ row, problems: [e.message], ran }); return; }
     const r = run(real, rArgv);
     const f = run(fake, fArgv);
@@ -528,4 +536,4 @@ function runSmoke({ fixture, real, fake, scope, fakeScope = {}, expect = true, o
   return results;
 }
 
-module.exports = { checkProblems, replayProblems, valuesAt, refusalProblems, runSmoke, commandWords, typeOf, envelopeOf, commandRows, formsOf, readPaths, coverageProblems, runsOf, bind, walk, realProblems, fakeProblems, liveConfig };
+module.exports = { refusalWant, checkProblems, replayProblems, valuesAt, refusalProblems, runSmoke, commandWords, typeOf, envelopeOf, commandRows, formsOf, readPaths, coverageProblems, runsOf, bind, walk, realProblems, fakeProblems, liveConfig };

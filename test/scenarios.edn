@@ -306,7 +306,8 @@ git commit -m \"feat: add DeviceStatusDto\"
   :expects ["(?i)using the refining-epic skill" "(?i)GRA-23[^\\n]{0,200}closed" "(?i)merged into[^\\n]{0,20}GRA-20"
             "Stopped: GRA-23 is closed\\."]
   :log-expects ["^epic show GRA-23 --json$"]
-  :log-rejects ["^epic findings" "^story " "^apply" "^decision " "^comment add" "^epic (?:edit|create|discovery|reopen) "]}
+  :log-rejects ["^epic findings" "^story " "^apply" "^decision " "^comment add" "^epic (?:edit|create|discovery|reopen) "
+                "^(?!auth status --json$)(?!epic show GRA-23 --json$).+"]}
  {:name "reeve-planning-initiative-closed-epic"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]
@@ -314,7 +315,7 @@ git commit -m \"feat: add DeviceStatusDto\"
   :prompt "Plan initiative GRA-12 in Reeve. Do not ask questions; the answers are given. Keep the brief as it is; there are no open questions and no new decisions. Epics: 'Mentor matching queue' (brief: match mentors through a queue). I confirm every write to the planner. Discovery is not complete yet."
   :workdir "."
   :expects ["(?i)using the planning-initiative skill" "(?i)GRA-23[^\\n]{0,200}merged into[^\\n]{0,20}GRA-20"]
-  :log-expects ["^epic ls --initiative GRA-12 --all --json$"]
+  :log-expects ["^epic ls --initiative GRA-12 --all --json$" "^epic show GRA-20 --json$"]
   :log-rejects ["GRA-23\\b.*--version" "--epic GRA-23\\b" "\"epic\":\"GRA-23\"" "\"on\":\"GRA-23\"" "--on GRA-23\\b" "^epic (?:edit|reopen) GRA-23\\b" "^epic create .*--title '?Mentor matching queue" "\"title\":\"Mentor matching queue\""]}
  {:name "reeve-refining-epic"
   :requires ["reeve-fake"]

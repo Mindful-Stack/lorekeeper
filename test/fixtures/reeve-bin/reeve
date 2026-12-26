@@ -233,7 +233,7 @@ if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock' 
 }
 // `story check|uncheck <KEY> <N>...`: each position is a u32 of at least 1 (clap's value_parser range), so a zero, a
 // non-number or a negative is a usage error and reaches nothing. A position named twice is the planner-side validation below.
-if (cmd === 'story check' || cmd === 'story uncheck') for (const n of pos.slice(1)) if (!/^\+?\d+$/.test(n) || Number(n) < 1 || Number(n) > 4294967295) usage(`invalid value '${n}' for '<POSITIONS>...': ${/^\+?\d+$/.test(n) ? 'number would be zero for non-zero type' : 'invalid digit found in string'}`);
+if (cmd === 'story check' || cmd === 'story uncheck') for (const n of pos.slice(1)) if (!/^\+?\d+$/.test(n) || Number(n) < 1 || Number(n) > 4294967295) usage(`invalid value '${n}' for '<POSITIONS>...': ${/^\+?\d+$/.test(n) ? '0 is not in 1..' : 'invalid digit found in string'}`);
 if (f.sort !== undefined && !['rank', 'relevance'].includes(f.sort)) usage(`invalid value '${f.sort}' for '--sort <SORT>'\n  [possible values: rank, relevance]`);
 if (f.version && !/^\d+$/.test(f.version)) usage(`invalid value '${f.version}' for '--version'`);
 if (f.due && !/^\d{4}-\d{2}-\d{2}$/.test(f.due)) usage(`invalid value '${f.due}' for '--due'`);
@@ -439,6 +439,9 @@ const [p0] = pos;
 const tick = (done) => {
   const s = storyNamed(p0);
   const at = pos.slice(1).map(Number);
+  // An explicit --version is judged first (reeve#118): one that is not the story's is a conflict whatever the positions.
+  const want = f.version === undefined ? s.version : Number(f.version);
+  if (want !== s.version) error('conflict', 'the story changed since it was read', { current: s.version });
   if (!s.criteria.length) error('validation', `${s.key} has no criteria`);
   const seen = new Set();
   for (const n of at) {
@@ -446,8 +449,6 @@ const tick = (done) => {
     if (seen.has(n)) error('validation', `criterion ${n} is named twice`);
     seen.add(n);
   }
-  const want = f.version === undefined ? s.version : Number(f.version);
-  if (want !== s.version) error('conflict', 'the story changed since it was read', { current: s.version });
   // Ticks that change nothing send no write: the answer is the story as it stands, its version unchanged.
   if (s.criteria.every((c, i) => !seen.has(i + 1) || c.done === done)) ok(s);
   ok(save({ ...s, version: s.version + 1, criteria: s.criteria.map((c, i) => (seen.has(i + 1) ? { ...c, done } : c)) }));
@@ -975,8 +976,8 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     ok(save({ ...(f.version ? bump(s) : { ...s, version: s.version + 1 }), delivery: to, resolution: to === 'done' ? f.resolution : null, owner }));
   },
   // The CLI reads the story, then sends every criterion with only the named done flags changed (GRA-577); the edit
-  // carries --version, else the version it read. A position out of range or named twice, or a story with no criteria,
-  // is a `validation` error before any write.
+  // carries --version, else the version it read. An explicit --version that is not the story's is a `conflict` first;
+  // then a position out of range or named twice, or a story with no criteria, is a `validation` error before any write.
   'story check': () => tick(true),
   'story uncheck': () => tick(false),
   // Stories with a like title, most alike first: text 8 to 200 characters (several words are one text), --limit 1 to 10 (default 5), open ones and done ones.

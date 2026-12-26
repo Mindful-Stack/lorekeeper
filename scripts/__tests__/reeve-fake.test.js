@@ -1551,3 +1551,17 @@ test('story check: a tick that changes nothing answers ok, writes nothing and ke
   const stale = runIn(log, ['story', 'check', 'GRA-31', '1', '--version', '1', '--json']);
   assert.deepEqual([stale.status, stale.envelope.code, stale.envelope.current], [1, 'conflict', 2]);
 });
+test('story check: an explicit --version is judged before the positions, so a stale one is a conflict whatever they are', () => {
+  for (const [args, current] of [
+    [['story', 'check', 'GRA-31', '9', '--version', '9', '--json'], 1], // out of range
+    [['story', 'check', 'GRA-43', '1', '--version', '9', '--json'], 1], // no criteria
+    [['story', 'uncheck', 'GRA-31', '1', '1', '--version', '9', '--json'], 1], // named twice
+  ]) {
+    const r = run(args);
+    assert.deepEqual([r.status, r.envelope.code, r.envelope.current], [1, 'conflict', current], args.join(' '));
+  }
+});
+test('story check: zero is a usage error worded as clap does', () => {
+  const r = run(['story', 'check', 'GRA-31', '0', '--json']);
+  assert.match(r.stderr, /0 is not in 1\.\./);
+});

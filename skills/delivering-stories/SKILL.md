@@ -29,7 +29,7 @@ Do nothing here when a plan or stack run is already moving these stories.
      section: ask which stories it completes and write the section (`gh pr edit`) once confirmed;
    - criteria checked: the key the user named, and whether the check passed.
 3. For each story, `reeve story context <KEY> --json`, then the move *Moving stories* gives for that
-   moment, with its rules on stories further along, someone else's story, refusals and conflicts.
+   moment (for checked criteria, tick or untick them first, as its last row says), with its rules on stories further along, someone else's story, refusals and conflicts.
 4. Report one line per story: its key and from → to, or why it did not move, and for a refusal the
    reasons in the reference's wording, and the override a person could run only when the reference
    says to show it (every reason overridable).

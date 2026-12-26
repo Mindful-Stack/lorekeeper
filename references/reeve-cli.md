@@ -236,7 +236,7 @@ One exception: the comment that marks a duplicate, `Duplicate of <DUP>.` on item
 | `reeve story mv <KEY> <delivery> [--version <n>] [--resolution completed\|dropped] --json` | `value.delivery` (todo, in_progress, in_review, testing or done), `.resolution`, `.owner`; moving to done needs a resolution; --override is a person's (interactive tokens only), never passed by a skill. Skills move a story at the moments of work (*Moving stories*) and to close an item as dropped (a won't-do or duplicate) |
 | `reeve story create --epic <KEY> --title <title> --kind story\|bug\|chore --criterion <text> [--criterion <text> …] [--owner <email>] --idempotency-key <key> --json` | `value.key`; an owner who is not an allowed user is a `validation` error |
 | `reeve story edit <KEY> --version <n> [--epic <KEY>] [--kind story\|bug\|chore] [--owner <email>] --json` | `value.version`; an owner who is not an allowed user is a `validation` error |
-| `reeve story check <KEY> <N> … [--version <n>] --json` | `value.key`, `.criteria[]` (each `{text, done}`) and `.version`, the story as written, with the criteria at the 1-based positions given ticked; a position is the number printed before a criterion (see *Ticking criteria*) |
+| `reeve story check <KEY> <N> … [--version <n>] --json` | `value.key`, `.criteria[]` (each `{text, done}`) and `.version`, the story as written, with the criteria at the 1-based positions given ticked; a position is the number printed before a criterion, or, in the JSON answer, the criterion's index in `.criteria[]` plus one (see *Ticking criteria*) |
 | `reeve story uncheck <KEY> <N> … [--version <n>] --json` | `value.key`, `.criteria[]` and `.version`, with the criteria at the positions given unticked |
 | `reeve apply <plan file> --json` | `value.items[]`: `name`, `item`, `key`, `created`; `value.decisions[]`: `name`, `id`, `created`; `value.blocks[]`: `story`, `blocked_by`, `created`; `value.links[]`: `from`, `from_level`, `type`, `to`, `to_level`, `created`; `value.web_links[]`: `on`, `level`, `id`, `title`, `url`, `created` (see *Plans*) |
 | `reeve story context <KEY> --json` | `value`: `{story, epic, initiative, required_decisions[], blockers[], comments[], readiness}`; `value.goals[]`: `{goal, starts_on, ends_on, via}`, the active sprint's goals the story serves (empty when none; see *Sprints and goals*); `value.attachments[]`: `id`, `owner.item` (story, epic or initiative), `filename`; the story's screenshots (its comments' included), then its epic's and initiative's (empty when none); `value.story.links[]`: `{type, direction, label, item: {key, level, title}}` and `value.story.web_links[]`: `{id, title, url}`, the story's own item links and web links (empty when none; the epic and initiative in this answer carry neither: see *Item links and web links*) |
@@ -295,16 +295,18 @@ No command lists the planner's configured repositories or horizon buckets (they 
 
 A story's acceptance criteria each carry a done flag. `story show` and `story context` number them from 1 (`  1. [x] text`
 in `story show`, `1. [x] text` under `## Criteria` in `story context`), and that number is the position
+(in a `--json` answer, the criterion's index in `.criteria[]` plus one)
 `story check` and `story uncheck` take: `reeve story check <KEY> 2 3 --json` ticks the second and third. At least one
 position is required; a zero, a word or none is a usage error (exit 1, no envelope). The CLI reads the story, sends the
 whole criteria list back with only the named flags changed, and answers the updated story, so every other criterion keeps
 its text and flag. A tick that changes nothing (checking a criterion already done, say) answers `ok` with the story as it
-stands and sends no write, so its `version` is unchanged; given a `--version` that no longer matches, it answers a
-`conflict` all the same (message `the story changed since it was read`, `current` the version now, nothing written).
+stands and sends no write, so its `version` is unchanged.
 
 **Pass `--version`.** Take the positions from a read (`story show` or `story context`) and pass that read's `.version` as
 `--version <n>`. Without it the CLI reads the story again and applies the positions to whatever is current, so a criterion
-added, removed or reordered in between ticks the wrong one.
+added, removed or reordered in between ticks the wrong one. With `--version`, the version is judged first: one that is not
+the story's is a `conflict` (message `the story changed since it was read`, `current` the version now, nothing written),
+whatever the positions, so a validation error below means the version matched or was omitted.
 
 Tick a criterion when the work that satisfies it is done, and untick one that turns out not to hold; do not retype the
 list with `story edit --criterion`, which replaces all of them. These answers are `validation` errors (exit 1) raised
@@ -330,7 +332,7 @@ request's status on its own (kb/ADR-0002 R4).
 | Work on a story starts | `reeve story mv <KEY> in-progress --version <n> --json` |
 | The pull request that completes it is ready for review (opened as ready, or marked ready) | `reeve story mv <KEY> in-review --version <n> --json`, for each key in its `## Stories` |
 | That pull request merges into the default branch | `reeve story mv <KEY> testing --version <n> --json`, for each key in its `## Stories` |
-| Its acceptance criteria are verified on the merged code | `reeve story mv <KEY> done --resolution completed --version <n> --json`; failed: `reeve story mv <KEY> in-progress --version <n> --json` |
+| Its acceptance criteria are verified on the merged code | passed: `reeve story check <KEY> <N> … --version <v> --json` for the criteria that passed, `<v>` the `.version` of the `story context` read and `<N>` each criterion's index in `.criteria[]` plus one (*Ticking criteria*), then `reeve story mv <KEY> done --resolution completed --version <n> --json` with `<n>` the check's `.version`; failed: `reeve story uncheck <KEY> <N> … --version <v> --json` for the criteria that failed, then `reeve story mv <KEY> in-progress --version <n> --json` with `<n>` the uncheck's `.version` |
 
 Use the planner only when the detector (*Detection*) printed `present` and `signed_in`; its `email`
 is the signed-in user. Without them, make no moves and say nothing about them (kb/ADR-0005 R1).

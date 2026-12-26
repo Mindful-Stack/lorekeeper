@@ -233,7 +233,7 @@ if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock' 
 }
 // `story check|uncheck <KEY> <N>...`: each position is a u32 of at least 1 (clap's value_parser range), so a zero, a
 // non-number or a negative is a usage error and reaches nothing. A position named twice is the planner-side validation below.
-if (cmd === 'story check' || cmd === 'story uncheck') for (const n of pos.slice(1)) if (!/^\+?\d+$/.test(n) || Number(n) < 1 || Number(n) > 4294967295) usage(`invalid value '${n}' for '<POSITIONS>...': ${/^\+?\d+$/.test(n) ? '0 is not in 1..' : 'invalid digit found in string'}`);
+if (cmd === 'story check' || cmd === 'story uncheck') for (const n of pos.slice(1)) if (!/^\+?\d+$/.test(n) || Number(n) < 1 || Number(n) > 4294967295) usage(`invalid value '${n}' for '<POSITIONS>...': ${!/^\+?\d+$/.test(n) ? 'invalid digit found in string' : Number(n) < 1 ? '0 is not in 1..' : 'number too large to fit in target type'}`);
 if (f.sort !== undefined && !['rank', 'relevance'].includes(f.sort)) usage(`invalid value '${f.sort}' for '--sort <SORT>'\n  [possible values: rank, relevance]`);
 if (f.version && !/^\d+$/.test(f.version)) usage(`invalid value '${f.version}' for '--version'`);
 if (f.due && !/^\d{4}-\d{2}-\d{2}$/.test(f.due)) usage(`invalid value '${f.due}' for '--due'`);
@@ -386,7 +386,7 @@ const decision8 = { ...decision7, id: 8, title: 'Match by postcode', closed: { a
 const HORIZONS = ['Now', 'Next', 'Later', "Won't do"];
 const NOT_ALLOWED = 'nobody@example.com';
 const stories = {
-  'GRA-31': story('GRA-31', 'Retry failed matches', { epic: 'GRA-20', criteria: [{ text: 'A failed match is retried up to three times', done: false }, { text: 'The third failure is reported to the coordinator', done: false }] }),
+  'GRA-31': story('GRA-31', 'Retry failed matches', { ...(process.env.REEVE_FAKE_QA === '1' ? { delivery: 'testing', owner: 'dan@example.com' } : {}), epic: 'GRA-20', criteria: [{ text: 'A failed match is retried up to three times', done: false }, { text: 'The third failure is reported to the coordinator', done: false }] }),
   'GRA-32': story('GRA-32', 'Show match history', { epic: 'GRA-20' }),
   // Marked urgent (kb/ADR-0017): its own mark is its urgent source, so `story ls --urgent` lists it.
   'GRA-40': story('GRA-40', 'Matching crashes when a mentor has no timezone', { urgent_mark: { at: NOW, by: 'dan@example.com', reason: 'mentors cannot be matched', expires_at: '2026-11-03T09:00:00Z', active: true, done: false }, urgent_sources: [{ key: 'GRA-40', item: 'story' }] }),
@@ -400,7 +400,8 @@ const stories = {
   'GRA-44': story('GRA-44', 'Invoice employers for programme fees'),
   'GRA-45': story('GRA-45', 'Coordinators match a mentee by hand in one click'),
   'GRA-46': story('GRA-46', 'Fax match summaries to coordinators'),
-  'GRA-47': story('GRA-47', 'Translate the mentee app into Spanish', { criteria: [{ text: 'The app shows Spanish when the phone is set to Spanish', done: false }] }),
+  // REEVE_FAKE_QA=1: GRA-47 and GRA-31 are merged and awaiting QA (testing, owned by the signed-in user), each with two criteria.
+  'GRA-47': story('GRA-47', 'Translate the mentee app into Spanish', { criteria: [{ text: 'The app shows Spanish when the phone is set to Spanish', done: false }, ...(process.env.REEVE_FAKE_QA === '1' ? [{ text: 'The language choice survives a restart', done: false }] : [])], ...(process.env.REEVE_FAKE_QA === '1' ? { delivery: 'testing', owner: 'dan@example.com' } : {}) }),
   ...(process.env.REEVE_FAKE_TRIAGE === '1' ? { 'GRA-48': story('GRA-48', 'Fax match summaries to the coordinators') } : {}),
   ...(process.env.REEVE_FAKE_COLLISION === '1' ? { 'GRA-49': story('GRA-49', 'Match mentors by legacy rules', { external_ref: 'OLD-1' }) } : {}),
 };
@@ -436,22 +437,31 @@ const refOf = (item) => {
 };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
 const [p0] = pos;
+// The version is compared and the write made under one state lock, so two calls that read the same version cannot both
+// win; the answer is emitted after the lock is released (emit exits).
 const tick = (done) => {
-  const s = storyNamed(p0);
+  const s0 = storyNamed(p0);
   const at = pos.slice(1).map(Number);
-  // An explicit --version is judged first (reeve#118): one that is not the story's is a conflict whatever the positions.
-  const want = f.version === undefined ? s.version : Number(f.version);
-  if (want !== s.version) error('conflict', 'the story changed since it was read', { current: s.version });
-  if (!s.criteria.length) error('validation', `${s.key} has no criteria`);
-  const seen = new Set();
-  for (const n of at) {
-    if (n > s.criteria.length) error('validation', `criterion ${n} does not exist; ${s.key} has criteria 1 to ${s.criteria.length}`);
-    if (seen.has(n)) error('validation', `criterion ${n} is named twice`);
-    seen.add(n);
-  }
-  // Ticks that change nothing send no write: the answer is the story as it stands, its version unchanged.
-  if (s.criteria.every((c, i) => !seen.has(i + 1) || c.done === done)) ok(s);
-  ok(save({ ...s, version: s.version + 1, criteria: s.criteria.map((c, i) => (seen.has(i + 1) ? { ...c, done } : c)) }));
+  const outcome = withState((state) => {
+    const s = (state.items || {})[s0.key] || s0;
+    // An explicit --version is judged first (reeve#118): one that is not the story's is a conflict whatever the positions.
+    const want = f.version === undefined ? s.version : Number(f.version);
+    if (want !== s.version) return { err: ['conflict', 'the story changed since it was read', { current: s.version }] };
+    if (!s.criteria.length) return { err: ['validation', `${s.key} has no criteria`] };
+    const seen = new Set();
+    for (const n of at) {
+      if (n > s.criteria.length) return { err: ['validation', `criterion ${n} does not exist; ${s.key} has criteria 1 to ${s.criteria.length}`] };
+      if (seen.has(n)) return { err: ['validation', `criterion ${n} is named twice`] };
+      seen.add(n);
+    }
+    // Ticks that change nothing send no write: the answer is the story as it stands, its version unchanged.
+    if (s.criteria.every((c, i) => !seen.has(i + 1) || c.done === done)) return { value: s };
+    const next = { ...s, version: s.version + 1, criteria: s.criteria.map((c, i) => (seen.has(i + 1) ? { ...c, done } : c)) };
+    (state.items ||= {})[next.key] = next;
+    return { value: next };
+  });
+  if (outcome.err) error(...outcome.err);
+  ok(outcome.value);
 };
 // The one screenshot (AttachmentDto), on GRA-31.
 const SHOT_ID = '0193a6a2-7b1c-7d2e-9f00-000000000031';

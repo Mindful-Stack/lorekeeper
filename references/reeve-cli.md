@@ -295,14 +295,14 @@ No command lists the planner's configured repositories or horizon buckets (they 
 
 A story's acceptance criteria each carry a done flag. `story show` and `story context` number them from 1 (`  1. [x] text`
 in `story show`, `1. [x] text` under `## Criteria` in `story context`), and that number is the position
-(in a `--json` answer, the criterion's index in `.criteria[]` plus one)
+(in a `--json` answer, the criterion's index in `.criteria[]` plus one; in `story context --json`, in `value.story.criteria[]`)
 `story check` and `story uncheck` take: `reeve story check <KEY> 2 3 --json` ticks the second and third. At least one
 position is required; a zero, a word or none is a usage error (exit 1, no envelope). The CLI reads the story, sends the
 whole criteria list back with only the named flags changed, and answers the updated story, so every other criterion keeps
 its text and flag. A tick that changes nothing (checking a criterion already done, say) answers `ok` with the story as it
 stands and sends no write, so its `version` is unchanged.
 
-**Pass `--version`.** Take the positions from a read (`story show` or `story context`) and pass that read's `.version` as
+**Pass `--version`.** Take the positions from a read (`story show` or `story context`) and pass that read's `.version` (`value.story.version` in `story context --json`) as
 `--version <n>`. Without it the CLI reads the story again and applies the positions to whatever is current, so a criterion
 added, removed or reordered in between ticks the wrong one. With `--version`, the version is judged first: one that is not
 the story's is a `conflict` (message `the story changed since it was read`, `current` the version now, nothing written),
@@ -332,7 +332,28 @@ request's status on its own (kb/ADR-0002 R4).
 | Work on a story starts | `reeve story mv <KEY> in-progress --version <n> --json` |
 | The pull request that completes it is ready for review (opened as ready, or marked ready) | `reeve story mv <KEY> in-review --version <n> --json`, for each key in its `## Stories` |
 | That pull request merges into the default branch | `reeve story mv <KEY> testing --version <n> --json`, for each key in its `## Stories` |
-| Its acceptance criteria are verified on the merged code | passed: `reeve story check <KEY> <N> … --version <v> --json` for the criteria that passed, `<v>` the `.version` of the `story context` read and `<N>` each criterion's index in `.criteria[]` plus one (*Ticking criteria*), then `reeve story mv <KEY> done --resolution completed --version <n> --json` with `<n>` the check's `.version`; failed: `reeve story uncheck <KEY> <N> … --version <v> --json` for the criteria that failed, then `reeve story mv <KEY> in-progress --version <n> --json` with `<n>` the uncheck's `.version`. Apply the rules below on stories further along and someone else's story before ticking, so a story that will not move is not ticked; with no criterion to tick or untick, skip the tick and move with the read's `.version` |
+| Its acceptance criteria are verified on the merged code | every current criterion passed: `reeve story check <KEY> <N> … --version <v> --json` for those not yet ticked, then `reeve story mv <KEY> done --resolution completed --version <n> --json`; any failed: `reeve story uncheck <KEY> <N> … --version <v> --json` for the ones that failed, then `reeve story mv <KEY> in-progress --version <n> --json`; the numbers, `<v>` and `<n>` are in *Verifying criteria* below |
+
+**Verifying criteria.** The moment closes a story only when the evidence covers every criterion the story has now
+(`value.story.criteria[]` of the `story context` read); a story is never moved to done on part of them. The order:
+
+1. Read `story context`. Apply the rules below on stories further along and someone else's story, and check the move
+   is allowed before ticking anything: moving to `done` with `--resolution completed` needs the story to be in
+   progress, in review or in testing (kb/ADR-0002 R4), so a story still in todo is not ticked toward done; report it.
+2. `<N>` is each criterion's index in `value.story.criteria[]` plus one, `<v>` is `value.story.version` of that read.
+   Tick (or untick) only the criteria the evidence names; skip the tick when none changes.
+3. Passed on every criterion: move to done with `--version <n>`, `<n>` being `.version` of the check's answer (of the
+   read, when nothing was ticked). Some criteria verified and others not yet tested: tick the verified ones, leave the
+   story where it is, and report which criteria remain. Any failed: untick those, then move back to in-progress with
+   the uncheck's `.version`.
+4. A `conflict` from the tick or from the move means the story changed meanwhile (a criterion added, the owner or the
+   delivery changed): do not retry with the fresh version. Start again from `story context`, check ownership and
+   delivery again, and reconcile the evidence against the latest criteria; a criterion the evidence does not cover is
+   not verified, so the story does not go to done.
+5. If the move fails (refused, conflict) after a tick, say so: the ticks persisted, and the story did not move.
+6. An older CLI answers `story check` and `story uncheck` with an unrecognized-subcommand usage error (no envelope): tell
+   the user to update the CLI, tick nothing, and move with the context read's `.version`. That fallback is for this
+   error only, and only when every criterion is verified.
 
 Use the planner only when the detector (*Detection*) printed `present` and `signed_in`; its `email`
 is the signed-in user. Without them, make no moves and say nothing about them (kb/ADR-0005 R1).
@@ -367,7 +388,7 @@ unowned dependent without a mover, so it can read blocked while its blocker's ow
 it: the move is the test, not a readiness check beforehand. Assigning a run of stories to one owner
 when it is refined, when the user names that owner, keeps them visible as ready to that owner.
 
-**Version conflict** (`code: conflict`): read the story again and retry once.
+**Version conflict** (`code: conflict`): read the story again and retry once (for the criteria moment, start again from `story context` as *Verifying criteria* says).
 
 ### A pull request's `## Stories`
 

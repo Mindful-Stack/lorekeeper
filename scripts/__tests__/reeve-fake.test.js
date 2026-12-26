@@ -1699,3 +1699,18 @@ test('a create replayed by its key answers the item as it is now, not as it was 
   const again = call(epicArgs).value;
   assert.deepEqual([again.key, again.closed && again.closed.resolution, again.version], [e.key, 'dropped', e.version + 1]);
 });
+test('without a log, one call keeps its own state: a plan story under the plan\'s own new epic applies', () => {
+  const plan = { id: 'planning-initiative:GRA-12:0a1b2c3d:5', epics: [{ name: 'home', title: 'Home epic', initiative: 'GRA-12' }], stories: [{ name: 's', title: 'Under home', epic: 'home', criteria: ['x'] }] };
+  const env = { ...process.env };
+  delete env.REEVE_FAKE_LOG;
+  const r = spawnSync(fake, ['apply', '-', '--json'], { encoding: 'utf8', input: JSON.stringify(plan), env });
+  assert.equal(r.status, 0, r.stderr);
+  const items = JSON.parse(r.stdout).value.items;
+  assert.deepEqual(items.map((i) => i.item), ['epic', 'story']);
+});
+test('a story edit judges its version before its external reference', () => {
+  const r = run(['story', 'edit', 'GRA-49', '--version', '2', '--external-ref', 'OLD-2', '--json'], { REEVE_FAKE_COLLISION: '1' });
+  assert.deepEqual([r.status, r.envelope.code], [1, 'conflict']);
+  const ok = run(['story', 'edit', 'GRA-49', '--version', '1', '--external-ref', 'OLD-2', '--json'], { REEVE_FAKE_COLLISION: '1' });
+  assert.deepEqual([ok.status, ok.envelope.reasons], [2, [{ reason: 'external_ref_already_set' }]]);
+});

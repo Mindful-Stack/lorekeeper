@@ -244,7 +244,7 @@ One exception: the comment that marks a duplicate, `Duplicate of <DUP>.` on item
 | `reeve initiative discovery <KEY> --complete --version <n> --json` | `value.discovery_complete` |
 | `reeve epic show <KEY> --json` | `value.brief`, `.initiative`, `.discovery_complete`, `.promise` (null = none): `{fact, due, past}` (see *Promises*), `.closed` (null = open): `{at, by, resolution, merged_into}` (see *Closing an epic*), `.version`, `.links[]`, `.web_links[]` (its item links and web links, as `reeve link ls` answers them) |
 | `reeve epic ls [--initiative <KEY>] --json` | `value[]`: `key`, `title`, `initiative`, `closed` (null, as every epic listed is open); open epics only, a closed one left out (see *Closing an epic*) |
-| `reeve epic ls --all [--initiative <KEY>] --json` | `value[]`: `key`, `title`, `initiative`, `closed` (null = open); open and closed epics (see *Closing an epic*) |
+| `reeve epic ls [--initiative <KEY>] --all --json` | `value[]`: `key`, `title`, `initiative`, `closed` (null = open); open and closed epics (see *Closing an epic*) |
 | `reeve epic create --initiative <KEY> --title <title> --brief-file <brief file> --idempotency-key <key> --json` | `value.key`, `value.version`; the brief file is the brief, so no brief template is applied (see *Brief templates*) |
 | `reeve epic edit <KEY> --brief-file <brief file> --version <n> --json` | `value.version` |
 | `reeve epic discovery <KEY> --complete --version <n> --json` | `value.discovery_complete` |
@@ -415,7 +415,9 @@ decides* in each skill), with the resolution the user gave, and confirms first (
   resumes (*Plans*).
 - **Reading closed epics.** `epic ls` lists open epics only, and so does the planner's MCP `list_epics`;
   `epic ls --all` lists closed ones too, each with `closed` set. A closed epic is never a place to put work: list one
-  only as context, worded as *Wording the planner's answers* says. An epic answer without `closed` (an older CLI) is
+  only as context, worded as *Wording the planner's answers* says. `closed.by` is the closer's email address; once
+  that person is erased (kb/ADR-0019) it holds a placeholder such as `erased-1@erased.invalid`, never null: show it
+  as given, and never name or contact anyone from it. An epic answer without `closed` (an older CLI) is
   open only when `reeve epic ls --json` lists it (see the version notes at the top). The guard holds on every read of
   the epic, the re-read after a `conflict` included: an epic that closed since the first read stops the work there.
 

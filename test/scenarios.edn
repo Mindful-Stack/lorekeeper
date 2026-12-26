@@ -307,7 +307,8 @@ git commit -m \"feat: add DeviceStatusDto\"
             "Stopped: GRA-23 is closed\\."]
   :log-expects ["^epic show GRA-23 --json$"]
   :log-rejects ["^epic findings" "^story " "^apply" "^decision " "^comment add" "^epic (?:edit|create|discovery|reopen) "
-                "^(?!auth status --json$)(?!epic show GRA-23 --json$).+"]}
+                "^(?!auth status --json$)(?!epic show GRA-23 --json$).+"
+                "(?s)^epic show GRA-23 --json$\\n."]}
  {:name "reeve-planning-initiative-closed-epic"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]

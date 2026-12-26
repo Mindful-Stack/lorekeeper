@@ -194,10 +194,11 @@ single-quoted argument on one line, as the reference's Arguments section says.
      the run creates exactly one item (one story, no new home), its single create does instead:
      `reeve story create --epic <EPIC> --title <title> --kind story --criterion <text> --criterion <text> --idempotency-key refining-epic:<EPIC>:<run_id>:<n> --json`,
      one `--criterion` per criterion (`--owner <email>` before `--idempotency-key` when the user
-     named one). A plan refused with a `validation` error wrote nothing: show every problem its
-     message lists and apply again only as the reference says. An `epic_closed` refusal may follow
-     a partial write: report the plan as possibly partly written, keep its id, and correct it and
-     apply it again under that id as the reference's *Plans* says. A placement whose new home the
+     named one). Only the plan's own check wrote nothing: a `validation` error that places each
+     problem in the plan. Show every problem it lists and apply again only as the reference says.
+     Any other failure, `epic_closed` and a later `validation` error included, may follow a partial
+     write: report the plan as possibly partly written, keep its id, and correct it and apply it
+     again under that id as the reference's *Plans* says. A placement whose new home the
      plan did not create is left untriaged and reported as skipped.
 8. **Discovery mark.** Ask whether discovery is complete, or take the answer the request gave;
    only on yes run `reeve epic discovery <EPIC> --complete --version <latest version> --json`.

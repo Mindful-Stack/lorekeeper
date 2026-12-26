@@ -85,8 +85,9 @@ const logCall = () => { if (log) fs.appendFileSync(log, logged().replace(/[\r\n\
 // `<level> <idempotency key>`, `createKey`),
 // items: { <KEY>: <the item as last written> }, decisions: { <id>: <the decision as last linked> } }. Updates
 // run under an exclusive lock file, so parallel calls neither share an id nor lose a replay entry.
+let memory = null; // without a log: one state for this call only, so its own writes see each other
 function withState(fn) {
-  if (!log) return fn({ next: 100, creates: {} }); // no log, no run: nothing to replay
+  if (!log) return fn(memory ||= { next: 100, creates: {} }); // no log, no run: nothing to replay
   const file = `${log}.state`;
   const lock = `${file}.lock`;
   for (let tries = 0; ; tries++) {
@@ -442,12 +443,15 @@ const itemsOf = () => state.items || {};
 const find = (table, key) => itemsOf()[key] || table[key]
   || Object.values({ ...table, ...itemsOf() }).find((x) => x.external_ref === key && (x.key in table || kindOf(x) === kindOf(Object.values(table)[0])))
   || error('not_found', `no item ${key}`);
-// --external-ref is set once: the same value again is a no-op, another value is refused.
-const refOf = (item) => {
-  if (f['external-ref'] === undefined) return item.external_ref ?? null;
-  if (item.external_ref && item.external_ref !== f['external-ref']) emit({ outcome: 'refused', reasons: [{ reason: 'external_ref_already_set' }] }, 2);
-  return f['external-ref'];
+// --external-ref is set once: the same value again is a no-op, another value is refused. `refWanted` judges without
+// emitting (for a write under the state lock); `refOf` emits the refusal.
+const REF_TAKEN = [{ reason: 'external_ref_already_set' }];
+const refWanted = (item) => {
+  if (f['external-ref'] === undefined) return { value: item.external_ref ?? null };
+  if (item.external_ref && item.external_ref !== f['external-ref']) return { refused: REF_TAKEN };
+  return { value: f['external-ref'] };
 };
+const refOf = (item) => { const r = refWanted(item); return r.refused ? emit({ outcome: 'refused', reasons: r.refused }, 2) : r.value; };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
 const [p0] = pos;
 // The one screenshot (AttachmentDto), on GRA-31.
@@ -1008,14 +1012,17 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
   // already in one stays editable (GRA-570).
   'story edit': () => {
     const s0 = find(stories, p0);
-    const ref = refOf(s0); // may refuse: outside the lock
     // Read, judged and written under one state lock, as the server's transaction does: the version first (a conflict),
-    // then the epic, so a close that lands after this process started is still seen.
+    // then the epic, so a close that lands after this process started is still seen, then the external reference.
+    // A refusal is emitted once the lock is released.
     const r = withState((st) => {
       const s = (st.items || {})[s0.key] || s0;
       if (Number(f.version) !== s.version) return { err: ['conflict', `${s.key} is at version ${s.version}, not ${f.version}`, { current: s.version }] };
       const into = f.epic !== undefined && f.epic !== s.epic && ((st.items || {})[f.epic] || epics[f.epic]);
       if (into && into.closed) return { refused: [{ reason: 'epic_closed', epic: into.key }] };
+      const want = refWanted(s);
+      if (want.refused) return want;
+      const ref = want.value;
       const next = { ...s, version: s.version + 1, title: f.title ?? s.title, kind: f.kind ?? s.kind, epic: f['no-epic'] ? null : f.epic ?? s.epic, owner: f['no-owner'] ? null : f.owner ?? s.owner, external_ref: ref, description: f.description ?? s.description,
         criteria: f.criterion ? f.criterion.map((text, i) => ({ text, done: !!(s.criteria[i] && s.criteria[i].text === text && s.criteria[i].done) })) : s.criteria,
         labels: [...new Set([...s.labels, ...(f['add-label'] || [])])].filter((l) => !(f['remove-label'] || []).includes(l)) };

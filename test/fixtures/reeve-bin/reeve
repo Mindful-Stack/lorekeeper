@@ -58,7 +58,9 @@
 // and one with another body is refused; an edit under the version read, which only a change raises; one default per
 // level. `initiative create` and `epic create` start the brief as the CLI and planner do: a brief flag given (an empty
 // one too) is the brief; else `--template <NAME>` names the level's template (an unknown name is a `validation`
-// error); else `--no-template` starts empty; else the level's default, when one is marked. A brief flag with
+// error); else `--no-template` starts empty; else the level's default, when one is marked. A linked story carries its `kind` (bug,
+// chore, story); an initiative or an epic, null. `template edit` with none of --name, --body and --body-file is a usage
+// error; `template rm` of an id that is not there answers ok; a member's template write says only an admin can change them. A brief flag with
 // `--template`, and `--template` with `--no-template`, are usage errors. A create replayed by its idempotency key is
 // answered its item whatever happened to the template since. A plan never applies one.
 // An item create's key is its level's (each level keeps its own keys, as the planner's tables do): a story, an epic
@@ -239,6 +241,7 @@ if (cmd === 'story ls') for (const n of ['limit', 'offset']) if (f[n] !== undefi
 if ((cmd.startsWith('goal ') && cmd !== 'goal add') || (cmd === 'sprint show' && pos.length) || (cmd.startsWith('template ') && pos.length)) if (!/^\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);
 // A brief template's level is initiative or epic, and a create takes its body inline or from a file: clap's to check.
 if (f.level !== undefined && !['initiative', 'epic'].includes(f.level)) usage(`invalid value '${f.level}' for '--level <initiative|epic>': \`${f.level}\` is neither initiative nor epic (a story has no brief template)`);
+if (cmd === 'template edit' && !['name', 'body', 'body-file'].some((n) => n in f)) usage('the following required arguments were not provided:\n  <--name <NAME>|--body <BODY>|--body-file <PATH>>');
 if (cmd === 'template create' && !('body' in f) && !('body-file' in f)) usage('the following required arguments were not provided:\n  --body <BODY>');
 // An attachment id is a UUID: clap's to check.
 if (cmd === 'attachment get' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid UUID`);
@@ -536,7 +539,7 @@ const linksOf = (key, st = state) => (st.links || []).filter((l) => l.from === k
   .map((l) => {
     const out = l.from === key || l.type === 'relates_to';
     const other = anyItem(l.from === key ? l.to : l.from);
-    return { type: l.type, direction: out ? 'out' : 'in', label: LINK_LABELS[l.type][out ? 0 : 1], item: { key: other.key, level: kindOf(other), title: other.title } };
+    return { type: l.type, direction: out ? 'out' : 'in', label: LINK_LABELS[l.type][out ? 0 : 1], item: { key: other.key, level: kindOf(other), kind: kindOf(other) === 'story' ? other.kind : null, title: other.title } };
   })
   .sort((a, b) => (Object.keys(LINK_LABELS).indexOf(a.type) - Object.keys(LINK_LABELS).indexOf(b.type)) || ((a.direction === 'in') - (b.direction === 'in'))
     || byKeyNumber(a.item.key, b.item.key) || (a.item.key < b.item.key ? -1 : a.item.key > b.item.key ? 1 : 0));
@@ -561,7 +564,13 @@ const addWeb = (st, key, title, url) => {
   return { link, created: true, list };
 };
 const WEB_TITLE = "a web link's title must be 1 to 200 characters on one line, with no tab or other control character";
-const WEB_URL = "a web link's URL must start with http:// or https://, be at most 1000 characters and hold no user name or password";
+// One message per URL fault: no http(s):// scheme, a scheme but no address that parses, a user name or password in it
+// (judged before the length), more than 1000 characters. The planner's wording is not final (reeve#117): these are
+// placeholders, and the tests match the fault, not the sentence.
+const WEB_NOT_WEB = 'not a web address: it must start with http:// or https://';
+const WEB_UNPARSEABLE = 'not a web address: the address after http:// or https:// cannot be read';
+const WEB_CREDENTIALS = 'the address contains a user name or password';
+const WEB_TOO_LONG = 'the address is longer than 1000 characters';
 const webSameUrl = (titled) => `this item already has a web link to that URL, titled ${JSON.stringify(titled)}: remove it first, then add it with the new title`;
 const SELF_LINK = 'an item cannot have an item link to itself';
 // The title as stored (trimmed), or null: 1 to 200 characters, none a control character or a line or paragraph separator.
@@ -572,6 +581,13 @@ const webUrl = (raw) => {
   let u;
   try { u = new URL(raw.trim()); } catch { return null; }
   return ['http:', 'https:'].includes(u.protocol) && u.hostname && !u.username && !u.password && [...u.href].length <= 1000 ? u.href : null;
+};
+// The sentence for a URL `webUrl` refused: the first fault, in the planner's order.
+const webUrlFault = (raw) => {
+  let u;
+  try { u = new URL(raw.trim()); } catch { return /^https?:\/\//i.test(raw.trim()) ? WEB_UNPARSEABLE : WEB_NOT_WEB; }
+  if (!['http:', 'https:'].includes(u.protocol) || !u.hostname) return WEB_NOT_WEB;
+  return u.username || u.password ? WEB_CREDENTIALS : WEB_TOO_LONG;
 };
 // Brief templates (handler/brief_templates.rs), kept in the run's state as the planner's BriefTemplateDto:
 // { id, level, name, body, is_default, version }. Names compare trimmed and lowercased; the list is initiative
@@ -599,7 +615,7 @@ const templateTaken = (there) => `the ${there.level} brief template #${there.id}
 // A template write: an admin's, decided on the state under its lock. `decide` changes the state it is given and
 // returns { value }, or { code, message, extra } for the planner's error; it never exits (the lock is held).
 const templateWrite = (decide) => {
-  if (!ADMIN) error('forbidden', 'forbidden');
+  if (!ADMIN) error('forbidden', 'only an admin can change brief templates');
   const r = withState(decide);
   if (r.code) error(r.code, r.message, r.extra);
   ok(r.value);
@@ -614,7 +630,7 @@ const startingBrief = (level) => {
   if (createKey(level) in state.creates) return '';
   if (f.template !== undefined) {
     const t = templateNamed(level, f.template);
-    return t ? t.body : error('validation', `no ${level} brief template is named ${JSON.stringify(f.template)}: \`reeve template ls --level ${level}\` lists them`);
+    return t ? t.body : error('validation', `no ${level} brief template is named ${JSON.stringify(f.template.trim())}: \`reeve template ls --level ${level}\` lists them`);
   }
   if (f['no-template']) return '';
   const d = templatesOf().find((t) => t.level === level && t.is_default);
@@ -908,7 +924,7 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const x = anyItem(p0);
     if ('url' in f) {
       const title = webTitle(f.title) ?? error('validation', WEB_TITLE);
-      const url = webUrl(f.url) ?? error('validation', WEB_URL);
+      const url = webUrl(f.url) ?? error('validation', webUrlFault(f.url));
       const r = withState((st) => addWeb(st, x.key, title, url));
       ok(r.other === undefined ? r.list : error('validation', webSameUrl(r.other)));
     }
@@ -1121,7 +1137,7 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const web = plan.web_links.map((w) => {
       const title = webTitle(w.title);
       const url = title === null ? null : webUrl(w.url);
-      if (title === null) errors.push(`${webAt(w)}: ${WEB_TITLE}`); else if (url === null) errors.push(`${webAt(w)}: ${WEB_URL}`);
+      if (title === null) errors.push(`${webAt(w)}: ${WEB_TITLE}`); else if (url === null) errors.push(`${webAt(w)}: ${webUrlFault(w.url)}`);
       pending.push([w.on, null, `${webAt(w)}: on ${q(w.on)}`]);
       return url === null ? null : { title, url };
     });
@@ -1235,9 +1251,10 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     Object.assign(cur, { name: t.name, body: t.body, version: cur.version + 1 });
     return { value: cur };
   }),
-  // DELETE /brief-templates/<id>: the answer is empty; removing the default leaves its level with none.
+  // DELETE /brief-templates/<id>: the answer is empty, also for an id that is not there; removing the default leaves its level with none.
   'template rm': () => templateWrite((st) => {
-    if (!templatesOf(st).some((t) => String(t.id) === p0)) return NO_TEMPLATE;
+    // Removing one that is not there answers ok and changes nothing, as `link rm` does.
+    if (!templatesOf(st).some((t) => String(t.id) === p0)) return { value: {} };
     st.templates = st.templates.filter((t) => String(t.id) !== p0);
     return { value: {} };
   }),

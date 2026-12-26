@@ -860,7 +860,7 @@ test('story context lists the screenshot on GRA-31; attachment get needs --dir, 
 
 function runIn(log, args, env = {}, input) {
   const r = spawnSync(fake, args, { encoding: 'utf8', input, env: { ...process.env, REEVE_FAKE_LOG: log, ...env } });
-  return { status: r.status, stdout: r.stdout, envelope: r.stdout.trim().startsWith('{') ? JSON.parse(r.stdout) : null };
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, envelope: r.stdout.trim().startsWith('{') ? JSON.parse(r.stdout) : null };
 }
 const freshLog = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
 
@@ -936,11 +936,11 @@ test('link add, ls and rm: an item link is read from each side, stored once, and
   const call = linkSession();
   const added = call(['link', 'add', 'GRA-32', 'follows', 'GRA-31', '--json']);
   assert.equal(added.status, 0);
-  assert.deepEqual(added.envelope.value, [{ type: 'follows', direction: 'out', label: 'follows', item: { key: 'GRA-31', level: 'story', title: 'Retry failed matches' } }]);
+  assert.deepEqual(added.envelope.value, [{ type: 'follows', direction: 'out', label: 'follows', item: { key: 'GRA-31', level: 'story', kind: 'story', title: 'Retry failed matches' } }]);
   assert.deepEqual(call(['link', 'add', 'GRA-32', 'follows', 'GRA-31', '--json']).envelope.value, added.envelope.value, 'a repeat changes nothing');
   // relates-to is one link whichever end adds it, `out` from both sides, and an item of any level takes one
   call(['link', 'add', 'GRA-31', 'relates-to', 'GRA-12', '--json']);
-  assert.deepEqual(call(['link', 'add', 'GRA-12', 'relates-to', 'GRA-31', '--json']).envelope.value, [{ type: 'relates_to', direction: 'out', label: 'relates to', item: { key: 'GRA-31', level: 'story', title: 'Retry failed matches' } }]);
+  assert.deepEqual(call(['link', 'add', 'GRA-12', 'relates-to', 'GRA-31', '--json']).envelope.value, [{ type: 'relates_to', direction: 'out', label: 'relates to', item: { key: 'GRA-31', level: 'story', kind: 'story', title: 'Retry failed matches' } }]);
   call(['link', 'add', 'GRA-46', 'duplicates', 'GRA-31', '--json']);
   const listed = call(['link', 'ls', 'GRA-31', '--json']).envelope.value;
   assert.deepEqual(listed.links.map((l) => [l.type, l.direction, l.label, l.item.key, l.item.level]), [
@@ -1009,8 +1009,8 @@ test('web links: a titled URL on an item, stored trimmed and in the parser\'s fo
   // another item may have the same URL, under any title
   assert.equal(call(['link', 'add', 'GRA-31', '--url', 'https://example.com/wiki/Scenario', '--title', 'Another title', '--json']).status, 0);
   for (const [url, title, message] of [
-    ['ftp://example.com/a', 'A', /URL must start with http:\/\/ or https:\/\//], ['https://user:secret@example.com/a', 'A', /no user name or password/],
-    ['example.com/a', 'A', /URL must start with/], [`https://example.com/${'a'.repeat(1000)}`, 'A', /at most 1000 characters/],
+    ['ftp://example.com/a', 'A', /not a web address: it must start with/], ['https://user:secret@example.com/a', 'A', /contains a user name or password/],
+    ['example.com/a', 'A', /not a web address/], ['https://', 'A', /cannot be read/], [`https://example.com/${'a'.repeat(1000)}`, 'A', /longer than 1000 characters/],
     ['https://example.com/a', '   ', /title must be 1 to 200 characters on one line/], ['https://example.com/a', 'a'.repeat(201), /title must be 1 to 200/],
     ['https://example.com/a', 'two\nlines', /on one line/], ['https://example.com/a', 'a\ttab', /no tab or other control character/],
   ]) {
@@ -1089,9 +1089,9 @@ test('a plan with a bad link is refused whole; a blocking word as a type never r
     /item link "a" relates_to "a": an item cannot have an item link to itself/, /web link "Two" on "a": the plan gives "a" that URL under two titles \("One" and "Two"\); an item has a URL once/,
     /web link "" on "GRA-31": a web link's title must be/, /web link "T" on "nobody": on "nobody" is neither a name in the plan nor an existing item/,
     // a problem is placed by the trimmed title's first 40 characters, never by the URL
-    new RegExp(`web link "${'x'.repeat(40)}" on "GRA-32": a web link's URL must start with`)]) assert.match(bad.message, want);
+    new RegExp(`web link "${'x'.repeat(40)}" on "GRA-32": not a web address`)]) assert.match(bad.message, want);
   // as WebLink::new: a bad title is reported alone, whatever the URL is
-  assert.doesNotMatch(bad.message, /on "GRA-31": a web link's URL/);
+  assert.doesNotMatch(bad.message, /on "GRA-31": not a web address/);
   assert.doesNotMatch(bad.message, /ftp:/);
   const many = (n, make) => Array.from({ length: n }, (_, i) => make(i));
   const big = apply({ id: 'p', links: many(501, () => ({ from: 'GRA-31', type: 'relates_to', to: 'GRA-32' })), web_links: many(501, (i) => ({ on: 'GRA-31', title: `T${i}`, url: `https://example.com/${i}` })) });
@@ -1341,7 +1341,7 @@ test('every member reads brief templates; only an admin writes them, and a membe
   for (const args of [templateArgs('epic', 'Outline', 'b'), ['template', 'edit', '1', '--version', '1', '--name', 'Mine', '--json'], ['template', 'rm', '1', '--json'],
     ['template', 'default', '1', '--json'], ['template', 'default', '1', '--clear', '--json']]) {
     const r = runIn(log, args);
-    assert.deepEqual([r.status, r.envelope], [2, { outcome: 'error', code: 'forbidden', message: 'forbidden' }], args.join(' '));
+    assert.deepEqual([r.status, r.envelope], [2, { outcome: 'error', code: 'forbidden', message: 'only an admin can change brief templates' }], args.join(' '));
   }
   // nothing a member tried was written, and a member still reads
   assert.deepEqual(runIn(log, ['template', 'ls', '--json']).envelope.value, [made.envelope.value]);
@@ -1385,7 +1385,7 @@ test('what clap refuses of a template command is a usage error: a level, an id, 
     assert.match(r.stderr, text, args.join(' '));
   }
 });
-test('template edit goes under the version read and only a change raises it; rm answers empty and a second rm is not_found', () => {
+test('template edit goes under the version read and only a change raises it; rm answers empty and a second rm is ok too', () => {
   const log = freshLog();
   const call = (args) => runIn(log, args, ADMIN);
   call(templateArgs('initiative', 'Scenario', 'body'));
@@ -1394,7 +1394,10 @@ test('template edit goes under the version read and only a change raises it; rm 
   assert.deepEqual([renamed.envelope.value.name, renamed.envelope.value.body, renamed.envelope.value.version], ['User scenario', 'body', 2]);
   const stale = call(['template', 'edit', '1', '--version', '1', '--body', 'stale', '--json']);
   assert.deepEqual([stale.status, stale.envelope], [1, { outcome: 'error', code: 'conflict', message: 'version conflict: current is 2', current: 2 }]);
-  assert.equal(call(['template', 'edit', '1', '--version', '2', '--json']).envelope.value.version, 2, 'an edit that names nothing changes nothing');
+  // an edit that names nothing to change is a usage error, nothing sent (GRA-915)
+  const bare = call(['template', 'edit', '1', '--version', '2', '--json']);
+  assert.equal(bare.status, 1);
+  assert.match(bare.stderr, /required arguments were not provided/);
   assert.equal(call(['template', 'edit', '1', '--version', '2', '--name', 'User scenario', '--json']).envelope.value.version, 2, 'nor does the name it has');
   const taken = call(['template', 'edit', '1', '--version', '2', '--name', 'bet', '--json']);
   assert.deepEqual([taken.envelope.code, taken.envelope.message], ['validation', 'the initiative brief template #2 is already named "Bet": edit that one, or choose another name']);
@@ -1403,7 +1406,8 @@ test('template edit goes under the version read and only a change raises it; rm 
   assert.equal(call(['template', 'edit', '9', '--version', '1', '--name', 'x', '--json']).envelope.code, 'not_found');
   assert.deepEqual(call(['template', 'rm', '2', '--json']).envelope, { outcome: 'ok', value: {} });
   const gone = call(['template', 'rm', '2', '--json']);
-  assert.deepEqual([gone.status, gone.envelope.code], [1, 'not_found']);
+  assert.deepEqual([gone.status, gone.envelope], [0, { outcome: 'ok', value: {} }], 'a second rm, and an id that never was, answer ok');
+  assert.deepEqual(call(['template', 'rm', '99', '--json']).envelope, { outcome: 'ok', value: {} });
   assert.equal(call(templateArgs('initiative', 'Bet', 'body')).envelope.value.id, 3, 'an id is never given twice');
 });
 test('template default marks one template per level and keeps the version; --clear takes the mark off', () => {

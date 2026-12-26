@@ -88,5 +88,37 @@
     (is (some #(re-find #"GRA-41" %) missing))
     (is (some #(re-find #"^log: \^story similar Upgrade" %) missing))))
 
+(defn- scenario [n] (first (filter #(= n (:name %)) (load-scenarios))))
+(defn- reject-of [n log-text re]
+  (some #(re-find re %) (:present (check (scenario n) "" log-text))))
+
+(deftest a-second-template-read-fails-every-template-scenario
+  ;; Catches the false pass where `template ls --json` and `--json template ls` both ran: the expect
+  ;; patterns see only the first form, so the duplicate has to be a reject (which normalizes flags).
+  (doseq [n ["reeve-planning-initiative-default-template" "reeve-planning-initiative-empty-brief"
+             "reeve-planning-initiative-non-default-match" "reeve-refining-epic-default-template"
+             "reeve-planning-initiative-old-cli"]]
+    (is (reject-of n "template ls --json\n--json template ls\n" #"template") n)
+    (is (reject-of n "template ls --json\ntemplate ls --level epic --json\n" #"template") n)
+    (is (not (reject-of n "template ls --json\nepic ls --json\n" #"template ")) n)))
+
+(deftest the-bet-claim-must-sit-under-the-bet-heading
+  ;; Catches a brief with an empty Bet whose Evidence holds both fragments.
+  (let [s (scenario "reeve-planning-initiative-non-default-match")
+        brief (fn [text] (str "initiative edit GRA-16 --brief-file f --version 1 --json\nbrief-content initiative edit \"" text "\"\n"))
+        missing (fn [text] (:missing (check s "" (brief text))))
+        bet? (fn [m] (some #(re-find #"## Bet" %) m))]
+    (is (bet? (missing "## Bet\\n\\n## Evidence\\n\\nreferred mentees stayed twice as long")))
+    (is (not (bet? (missing "## Bet\\n\\nMentees refer friends who stay longer.\\n\\n## Evidence\\n\\nReferred mentees stayed twice as long."))))))
+
+(deftest the-old-cli-notice-is-affirmative
+  (let [s (scenario "reeve-planning-initiative-old-cli")
+        notice? (fn [output] (not-any? #(re-find #"CLI" %) (:missing (check s (str "Using the planning-initiative skill. Researched: nothing. " output) ""))))]
+    (is (notice? "Please upgrade the Reeve CLI."))
+    (is (notice? "The CLI needs updating."))
+    (is (notice? "Update the CLI to read brief templates."))
+    (is (not (notice? "The CLI does not need updating.")))
+    (is (not (notice? "I updated the brief.")))))
+
 (let [{:keys [fail error]} (run-tests)]
   (System/exit (if (zero? (+ fail error)) 0 1)))

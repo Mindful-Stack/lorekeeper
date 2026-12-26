@@ -163,47 +163,104 @@ function isWholeComment(line, ext) {
     return DASH_EXTS.has(ext) && s.startsWith('--');
 }
 
-// The markers that start a trailing comment in a file with extension `ext`.
-function trailingMarkers(ext) {
+const JS_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue', '.svelte']);
+const CS_EXTS = new Set(['.cs', '.razor', '.cshtml']);
+// In shell, PowerShell and YAML `#` starts a comment only at the start of a word: `$#`,
+// `${#a}` and `a#b` are code.
+const WORD_HASH_EXTS = new Set(['.sh', '.ps1', '.yml', '.yaml']);
+// After these (or nothing) a `/` in JavaScript starts a regex literal, not a division.
+const REGEX_AFTER = new Set('(,=:[!&|?{};+-*%<>~^'.split(''));
+const REGEX_KEYWORDS = /\b(?:return|typeof|case|do|else|in|of|void|yield|await|delete|throw|new)$/;
+
+// The line-comment markers of a file with extension `ext`.
+function lineMarkers(ext) {
     const m = [];
-    if (SLASH_EXTS.has(ext)) m.push('//', '/*');
-    if (ext === '.css') m.push('/*');
+    if (SLASH_EXTS.has(ext)) m.push('//');
     if (HASH_EXTS.has(ext)) m.push('#');
     if (DASH_EXTS.has(ext)) m.push('--');
     return m;
 }
 
-// Where a trailing comment starts on `line`, or -1. Markers inside "…", '…' or `…` string
-// literals (backslash escapes honoured) don't count; in Rust `'` is a lifetime, not a quote.
-function trailingCommentAt(line, ext) {
-    const markers = trailingMarkers(ext);
-    if (!markers.length) return -1;
+// Splits a line into its code and whether it holds a comment. Closed `/* … */` comments are
+// cut out and the code after them kept; a line comment or an unclosed block ends the code.
+// String literals ("…", '…', `…` with backslash escapes; C# @"…" with doubled quotes) and
+// JavaScript regex literals are code, whatever they contain. In Rust `'` is a lifetime.
+function scanLine(line, ext) {
+    const markers = lineMarkers(ext);
+    const blocks = SLASH_EXTS.has(ext) || ext === '.css';
+    if (!markers.length && !blocks) return { code: line, comment: false };
     const quotes = ext === '.rs' ? '"' : '"\'`';
-    let quote = null;
-    // A marker that opens the line is isWholeComment's call (`#!` is not a comment).
-    const first = line.length - line.trimStart().length;
-    for (let i = first; i < line.length; i++) {
+    let code = '';
+    let comment = false;
+    const prevCode = () => code.trimEnd();
+    for (let i = 0; i < line.length;) {
         const c = line[i];
-        if (quote) {
-            if (c === '\\') i++;
-            else if (c === quote) quote = null;
-        } else if (quotes.includes(c)) quote = c;
-        else if (i > first && markers.some((mk) => line.startsWith(mk, i))) return i;
+        if (quotes.includes(c)) {
+            const verbatim = CS_EXTS.has(ext) && c === '"'
+                && (line[i - 1] === '@' || (line[i - 1] === '$' && line[i - 2] === '@'));
+            let j = i + 1;
+            while (j < line.length) {
+                if (verbatim && line[j] === '"' && line[j + 1] === '"') j += 2;
+                else if (!verbatim && line[j] === '\\') j += 2;
+                else if (line[j] === c) break;
+                else j++;
+            }
+            code += line.slice(i, j + 1);
+            i = j + 1;
+            continue;
+        }
+        if (blocks && line.startsWith('/*', i)) {
+            const close = line.indexOf('*/', i + 2);
+            comment = true;
+            if (close < 0) break;
+            i = close + 2;
+            continue;
+        }
+        if (JS_EXTS.has(ext) && c === '/' && line[i + 1] !== '/' && line[i + 1] !== '*') {
+            const prev = prevCode();
+            if (!prev || REGEX_AFTER.has(prev[prev.length - 1]) || REGEX_KEYWORDS.test(prev)) {
+                let j = i + 1;
+                let inClass = false;
+                while (j < line.length) {
+                    if (line[j] === '\\') j++;
+                    else if (line[j] === '[') inClass = true;
+                    else if (line[j] === ']') inClass = false;
+                    else if (line[j] === '/' && !inClass) break;
+                    j++;
+                }
+                code += line.slice(i, j + 1);
+                i = j + 1;
+                continue;
+            }
+        }
+        const atLineMarker = markers.some((mk) => line.startsWith(mk, i));
+        if (atLineMarker) {
+            const shebang = c === '#' && line[i + 1] === '!' && !line.slice(0, i).trim();
+            const wordStart = c !== '#' || !WORD_HASH_EXTS.has(ext) || i === 0
+                || /\s/.test(line[i - 1]) || (ext === '.sh' && ';&|()'.includes(line[i - 1]));
+            if (!shebang && wordStart) {
+                comment = true;
+                break;
+            }
+        }
+        code += c;
+        i++;
     }
-    return -1;
+    return { code, comment };
 }
 
-// A line that is or ends in a comment: `code;  // note` counts.
+// A line that is or holds a comment: `code;  // note` counts.
 function isComment(line, ext) {
-    return isWholeComment(line, ext) || trailingCommentAt(line, ext) >= 0;
+    return isWholeComment(line, ext) || scanLine(line, ext).comment;
 }
 
-// The code on a line, without its comment: '' for a comment line, the part before a
-// trailing comment otherwise.
+// The code on a line, without its comments: '' for a comment line, otherwise the line with
+// closed block comments cut out and any trailing comment dropped.
 function codePart(line, ext) {
-    if (isWholeComment(line, ext)) return '';
-    const i = trailingCommentAt(line, ext);
-    return i < 0 ? line : line.slice(0, i);
+    const s = line.trim();
+    const blockThenCode = s.startsWith('/*') && s.includes('*/');
+    if (isWholeComment(line, ext) && !blockThenCode) return '';
+    return scanLine(line, ext).code;
 }
 
 // Splits a unified diff into { path: { hunks: [[newStart, newLen]], added, removed } }. Paths
@@ -529,13 +586,19 @@ function gather(repoArg, opts = {}) {
     // so a symbol moved into one isn't reported as vanished, and so their declarations feed
     // the doc search. Their own comments were written with the code, so they aren't listed as
     // drift candidates.
+    // Untracked status is kept apart from the diff entry: an untracked file at a path whose
+    // deletion is staged adds its lines but leaves the deletion and its removed lines alone.
     const untracked = gitZ(root, ['ls-files', '-z', '--others', '--exclude-standard']);
+    const untrackedListed = [];
     for (const p of untracked) {
         const ext = extOf(p);
         if (!CODE_EXTS.has(ext) && !DOC_EXTS.has(ext)) continue;
+        untrackedListed.push(p);
         // Listed as git reports it; only the content read is guarded (a symlink is not read).
         const text = readInside(root, p);
-        diff[p] = { hunks: [], added: text === null ? [] : text.split(/\r?\n/), removed: [], isNew: true };
+        const added = text === null ? [] : text.split(/\r?\n/);
+        if (diff[p]) diff[p].added.push(...added);
+        else diff[p] = { hunks: [], added, removed: [], isNew: true };
     }
 
     const uncommitted = parsePorcelain(gitZ(root, ['status', '--porcelain', '-z']));
@@ -614,7 +677,7 @@ function gather(repoArg, opts = {}) {
         deleted: Object.keys(diff).filter((p) => diff[p].deleted).sort(),
         renamedOrDeleted: renames,
         uncommitted,
-        untracked: Object.keys(diff).filter((p) => diff[p].isNew).sort(),
+        untracked: untrackedListed.sort(),
         exclusions,
         comments,
         vanished,
@@ -688,7 +751,7 @@ function render(b, cap = 40) {
     // changedFiles includes untracked files; count them apart so the header doesn't overstate
     // what the branch itself changed.
     const nNew = b.untracked.length;
-    const nChanged = b.changedFiles.length - nNew;
+    const nChanged = b.changedFiles.filter((p) => !b.untracked.includes(p)).length;
     let files = `${nChanged} changed file${nChanged === 1 ? '' : 's'}`;
     if (nNew) files += `, ${nNew} untracked`;
     const o = [`# Drift candidates — ${b.repo}`, `base \`${b.base}\` (merge-base ${b.mergeBase}), ${files}`];

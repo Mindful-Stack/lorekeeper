@@ -907,6 +907,90 @@ test('gather: an untracked symlink is listed but not read', () => withTmp((tmp) 
     assert.ok(!(JSON.stringify(b) + out).includes('SECRET'));
 }));
 
+// ------------------------------------------------- Codex round 3 (lk70.codex3)
+
+test('codePart: a closed block comment is skipped and the code after it kept', () => {
+    assert.equal(D.codePart('send(/* retry */ LegacyBlockPolicy());', '.cs'), 'send( LegacyBlockPolicy());');
+    assert.equal(D.codePart('a(); /* open', '.ts').trim(), 'a();');
+    assert.ok(D.isComment('send(/* retry */ x);', '.cs'));
+});
+
+test('gather: a call after an inline block comment is code', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/A.cs': 'class A { void Run() { send(/* retry */ LegacyBlockPolicy()); } }\n',
+        'src/B.cs': 'class B { void Run() { send(/* keep */ KeptBlockPolicy()); } }\n',
+        'docs/design.md': 'See LegacyBlockPolicy and KeptBlockPolicy.\n',
+    });
+    write(r, 'src/A.cs', 'class A { void Run() { send(/* retry */ 1); KeptBlockPolicy(); } }\n');
+    write(r, 'src/C.cs', 'class C { void Run() { } }\n');
+    const b = gather(r);
+    assert.ok('LegacyBlockPolicy' in b.vanished, JSON.stringify(b.vanished));
+    assert.ok(!('KeptBlockPolicy' in b.vanished));
+}));
+
+test('codePart: shell # starts a comment only at the start of a word', () => {
+    const line = 'if [ $# -gt 0 ]; then LegacyShellPolicy; fi';
+    assert.equal(D.codePart(line, '.sh'), line);
+    assert.equal(D.codePart('echo ${#arr[@]} x#y', '.sh'), 'echo ${#arr[@]} x#y');
+    assert.equal(D.codePart('run; # note', '.sh').trim(), 'run;');
+    assert.equal(D.codePart('key: a#b # note', '.yml').trim(), 'key: a#b');
+});
+
+test('gather: a removed shell call next to $# is vanished', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'bin/run.sh': 'if [ $# -gt 0 ]; then LegacyShellPolicy; fi\n',
+        'docs/design.md': 'The script calls LegacyShellPolicy.\n',
+    });
+    write(r, 'bin/run.sh', 'if [ $# -gt 0 ]; then true; fi\n');
+    assert.ok('LegacyShellPolicy' in gather(r).vanished);
+}));
+
+test('codePart: JavaScript regex literals are not comments', () => {
+    const line = 'const path = url.replace(/^https?:\\/\\//, ""); LegacyRegexPolicy(path);';
+    assert.equal(D.codePart(line, '.js'), line);
+    assert.equal(D.codePart('x = /[/]/.test(s); // note', '.ts').trim(), 'x = /[/]/.test(s);');
+    assert.equal(D.codePart('y = a / b; // note', '.js').trim(), 'y = a / b;');
+});
+
+test('gather: a removed call after a regex literal is vanished', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/a.js': 'const path = url.replace(/^https?:\\/\\//, ""); LegacyRegexPolicy(path);\n',
+        'docs/design.md': 'Paths go through LegacyRegexPolicy.\n',
+    });
+    write(r, 'src/a.js', 'const path = url.replace(/^https?:\\/\\//, "");\n');
+    assert.ok('LegacyRegexPolicy' in gather(r).vanished);
+}));
+
+test('codePart: C# verbatim strings use doubled quotes, not backslash escapes', () => {
+    assert.equal(D.codePart('var root = @"C:\\"; // LegacyPathPolicy is gone', '.cs').trim(), 'var root = @"C:\\";');
+    assert.equal(D.codePart('var q = @"say ""// hi"""; // c', '.cs').trim(), 'var q = @"say ""// hi""";');
+    assert.equal(D.codePart('var p = $@"{x}\\"; // c', '.cs').trim(), 'var p = $@"{x}\\";');
+});
+
+test('gather: a call replaced by a verbatim string and a comment is vanished', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/A.cs': 'class A { void Run() { LegacyPathPolicy.Go(); } }\n',
+        'docs/design.md': 'Paths use LegacyPathPolicy.\n',
+    });
+    write(r, 'src/A.cs', 'class A { void Run() { var root = @"C:\\"; // LegacyPathPolicy is gone\n} }\n');
+    assert.ok('LegacyPathPolicy' in gather(r).vanished);
+}));
+
+test('gather: an untracked symlink does not overwrite a staged deletion', () => withTmp((tmp) => {
+    fs.writeFileSync(path.join(tmp, 'outside.cs'), 'class Elsewhere {}\n');
+    const r = repoWith(tmp, {
+        'src/lost.cs': 'class LostThing {}\n',
+        'docs/design.md': 'See LostThing.\n',
+    });
+    sh(r, 'rm', '-q', 'src/lost.cs');
+    fs.mkdirSync(path.join(r, 'src'), { recursive: true });
+    fs.symlinkSync(path.join(tmp, 'outside.cs'), path.join(r, 'src/lost.cs'));
+    const b = gather(r);
+    assert.deepEqual(b.deleted, ['src/lost.cs']);
+    assert.deepEqual(b.untracked, ['src/lost.cs']);
+    assert.deepEqual(b.vanished.LostThing.map(([p]) => p), ['docs/design.md']);
+}));
+
 // ---------------------------------------------------- the skill and its wiring
 
 function read(...p) {

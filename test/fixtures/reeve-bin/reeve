@@ -112,10 +112,14 @@ const words = argv.filter((a) => a !== '--json');
 
 const DISCOVERY = { pos: 1, val: ['version'], bool: ['complete', 'reopen'], req: ['version'] };
 const PROMISE = { pos: 1, val: ['on', 'to'], bool: ['clear'] };
+const ACTIVITY = { pos: 1, val: ['limit'] };
 const SPEC = {
   'auth status': { pos: 0 },
   'story context': { pos: 1 },
   'story show': { pos: 1 },
+  'story activity': ACTIVITY,
+  'epic activity': ACTIVITY,
+  'initiative activity': ACTIVITY,
   'story similar': { pos: 1, variadic: true, val: ['limit'] },
   'story ls': { pos: 0, val: ['epic', 'owner', 'delivery', 'label', 'goal', 'text', 'kind', 'initiative', 'sort', 'promised', 'limit', 'offset'], bool: ['untriaged', 'ready', 'mine', 'urgent', 'open'] },
   'story create': { pos: 0, val: ['idempotency-key', 'title', 'kind', 'epic', 'description', 'description-file', 'owner', 'external-ref'], rep: ['criterion', 'label'], req: ['idempotency-key', 'title'] },
@@ -854,6 +858,14 @@ const promisedMatches = (which, p) => {
 };
 const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
 
+// An item's activity feed (reeve-protocol ActivityEntryDto rows), newest first; --limit is 1 to 500 (default 50), else clap refuses.
+const activityOf = (item, entityType) => {
+  const n = f.limit === undefined ? 50 : Number(f.limit);
+  if (!Number.isInteger(n) || n < 1 || n > 500) usage(`invalid value '${f.limit}' for '--limit <LIMIT>': ${f.limit} is not in 1..=500`);
+  const row = (id, at, action, payload) => ({ id, at, actor: 'dan@example.com', via: 'interactive', entity_type: entityType, entity_key: item.key, action, payload });
+  return [row(3, '2026-10-20T08:30:00Z', 'edited', { fields: ['title'] }), row(2, '2026-10-20T08:00:00Z', 'edited', { fields: ['description'] }), row(1, '2026-10-19T16:45:00Z', 'created', {})].slice(0, n);
+};
+
 ({
   // REEVE_FAKE_CLI_CURRENT / REEVE_FAKE_CLI_SERVER set the two builds (40 hex characters); unset, both are null.
   'auth status': () => ok({ url: 'http://127.0.0.1:7474', token_from_env: false, email: 'dan@example.com', role: ADMIN ? 'admin' : 'member', token_kind: 'interactive', cli: { current: process.env.REEVE_FAKE_CLI_CURRENT || null, server: process.env.REEVE_FAKE_CLI_SERVER || null } }),
@@ -897,6 +909,10 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const served = servedBy(s).map(({ goal: g, via }) => ({ goal: g, starts_on: sp.starts_on, ends_on: sp.ends_on, via }));
     ok({ story: withLinks(withGoals(withPromise(s))), epic: e, initiative: i, required_decisions: required, blockers: blockedByOf(s).map((k) => { const b = storyOf(k); return { key: k, title: b.title, delivery: b.delivery, owner: b.owner ?? null }; }), comments: [comment(1, 'sam@example.com', 'Coordinators want to see every retry.', { on_story: s.key }), ...thread({ on_story: s.key })], readiness: readinessOf(s), goals: served, attachments: attachmentsOf(s) });
   },
+  // GET /<level>/<key> then GET /activity?entity_type&entity_key&limit: the item's ActivityEntryDto rows, newest first; --limit 1 to 500 (default 50).
+  'story activity': () => ok(activityOf(find(stories, p0), 'story')),
+  'epic activity': () => ok(activityOf(find(epics, p0), 'epic')),
+  'initiative activity': () => ok(activityOf(find(initiatives, p0), 'initiative')),
   'story show': () => ok(withLinks(withGoals(withPromise(find(stories, p0))))),
   // POST and DELETE /stories/<key>/blocks: the answer is empty; a block that is there, or one that is not, changes nothing.
   'story block': () => { const s = storyNamed(p0); const b = storyNamed(f.by); if (!s.blocked_by.includes(b.key)) save({ ...s, blocked_by: [...s.blocked_by, b.key] }); ok({}); },

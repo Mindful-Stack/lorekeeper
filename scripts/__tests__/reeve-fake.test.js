@@ -896,6 +896,19 @@ test('blocked_by is owner-scoped: same-owner active blocker and a testing blocke
   runIn(log, ['story', 'mv', 'GRA-46', 'testing', '--json']);
   assert.deepEqual(blockedBy('GRA-45'), [], 'testing blocker');
 });
+test('story, epic and initiative activity answer the item\'s entries newest first and check --limit', () => {
+  for (const [level, key, type] of [['story', 'GRA-31', 'story'], ['epic', 'GRA-20', 'epic'], ['initiative', 'GRA-12', 'initiative']]) {
+    const r = run([level, 'activity', key, '--json']);
+    assert.equal(r.status, 0, level);
+    const rows = r.envelope.value;
+    assert.deepEqual(Object.keys(rows[0]), ['id', 'at', 'actor', 'via', 'entity_type', 'entity_key', 'action', 'payload']);
+    assert.ok(rows.every((e) => e.entity_type === type && e.entity_key === key), level);
+    assert.deepEqual(rows.map((e) => e.at), [...rows.map((e) => e.at)].sort().reverse(), 'newest first');
+    assert.equal(run([level, 'activity', key, '--limit', '1', '--json']).envelope.value.length, 1);
+    assert.equal(run([level, 'activity', 'GRA-999', '--json']).envelope.code, 'not_found');
+    for (const v of ['0', '501']) assert.deepEqual([run([level, 'activity', key, '--limit', v, '--json']).status, run([level, 'activity', key, '--limit', v, '--json']).envelope], [1, null]);
+  }
+});
 test('story show answers one story with its version, delivery, owner and criteria; an unknown key is not_found', () => {
   const r = run(['story', 'show', 'GRA-31', '--json']);
   assert.equal(r.status, 0);

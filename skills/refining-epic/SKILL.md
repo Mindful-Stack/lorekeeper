@@ -65,19 +65,21 @@ single-quoted argument on one line, as the reference's Arguments section says.
    reference's *Findings* words (or "Findings: none"); they are advisory, so a failed findings read
    is said and the run goes on. Read the epic's comments too, `reeve comment ls --item <EPIC> --json`:
    the discussion is context for step 2, and a failed comment read is likewise said and the run
-   goes on. Read the planner's epic brief templates too, `reeve template ls --level epic --json`,
-   as *Brief templates* in the reference says: the one with `is_default` true is the **default
-   template**. There is **no default** when the list is empty or has none marked, when the read
-   fails, and on a planner older than 0.9.0 (`not_found`); a CLI older than 0.9.0 answers
-   `template` with a usage error (exit 1, no envelope): say once that the CLI needs updating, never
-   retry or change that command, and go on with no default. Say a failed read once; the run goes on
-   with Lorekeeper's own layout. A `value.brief` that is exactly the text of one of the templates
+   goes on. Read the planner's brief templates too, `reeve template ls --json`, once, for
+   every level, as *Brief templates* in the reference says. Use the epic ones for this epic, the
+   initiative ones for step 7's new initiatives, and compare each brief against the templates of
+   its own level only. At a level, the one with `is_default` true is the **default template**.
+   There is **no default** when that level's list is empty or has none marked, when the read fails,
+   and on a planner older than 0.9.0 (`not_found`); a CLI older than 0.9.0 answers `template` with
+   a usage error (exit 1, no envelope): say once that the CLI needs updating, never retry or change
+   that command, and go on with no default. Say a failed read once; the run goes on with
+   Lorekeeper's own layout. A `value.brief` that is exactly the text of one of the epic templates
    (compared trimmed) is **not yet written**: say so ("The brief is the epic brief template <name>
    with nothing filled in: not yet written"), start step 4 from an empty brief laid out by that
    template (the one it matched, default or not), and do not quote it as the brief's content.
-   Apply the same check to every brief you read as context (the parent initiative's, other epics'
-   from `epic ls`): one that is a template's text is not yet written, and its placeholder text is
-   never quoted as context. If any other read does not answer `ok`, stop the run: for
+   Apply the same check to every brief you read as context (the parent initiative's against the
+   initiative templates, other epics' from `epic ls` against the epic ones): one that is a
+   template's text is not yet written, and its placeholder text is never quoted as context. If any other read does not answer `ok`, stop the run: for
    `not_found` say "The planner has no epic <EPIC>." (or the item it names); for `unauthenticated` or `forbidden` say it and tell the user to run `reeve auth login`;
    otherwise show the code and message. In parallel, dispatch the **knowledge-reader** with the
    epic's title and "Prioritise domain context and architecture patterns.", and the **architect**
@@ -92,10 +94,11 @@ single-quoted argument on one line, as the reference's Arguments section says.
    Say what you looked up and what it answered in one line, `Researched: <topics and findings>`,
    or `Researched: nothing — no open question is answerable by research`.
 4. **Brief.** Start from the existing `value.brief`: keep what still holds, fold in the answers,
-   and show what changes. The layout is, in this order: the template the existing brief matched
-   (step 1); else, for a brief that is empty, the default template; else, with no default, the
-   epic's own headings, as before. A template's `body` is the layout: keep its headings and their
-   order, fill them, and then append what the template has no heading for: *Known knowns* and
+   and show what changes. The layout is, in this order: a brief already written
+   (not empty, not a template's text) keeps its own headings and their order, and you append only
+   what it has no heading for; else the template the existing brief matched (step 1); else, for an
+   empty brief, the default template; else, with no default, the epic's own headings, as before. A template's `body` is the layout: keep its headings and their
+   order, fill them, and then append what the template (or the written brief) has no heading for: *Known knowns* and
    *Open questions* (the answers from step 2) and, when a decision was recorded, *Decisions* (one
    line each naming its record, as
    `<plugin-root>/skills/planning-initiative/reference/brief-layout.md` lays it out), each only
@@ -185,10 +188,10 @@ single-quoted argument on one line, as the reference's Arguments section says.
      Before proposing a new epic or initiative (2 or 3), search for it
      (`reeve search <text> --json`, as the reference's *Search before creating* says): a hit that
      covers the story is its home by 1 or 2 instead; say which key.
-     A new epic's brief is laid out by the epic default template from step 1, and a new
-     initiative's by the initiative default template (`reeve template ls --level initiative --json`,
-     read once when the first is needed, the same no-default cases), a brief with no default as a
-     paragraph in `<plugin-root>/skills/planning-initiative/reference/brief-layout.md`'s words.
+     A new epic's brief is laid out by the epic default template from step 1 and a new initiative's
+     by the initiative default template from the same read (no second read), an epic as a paragraph
+     and an initiative laid out by
+     `<plugin-root>/skills/planning-initiative/reference/brief-layout.md` when there is no default.
      For 2 and 3, show the proposed title, brief (and horizon) and create them only on a
      confirmation for that story; in a session that cannot ask, only when the request names that
      create. Otherwise create nothing for it and leave it untriaged with the proposal:

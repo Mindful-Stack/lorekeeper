@@ -71,8 +71,8 @@ const RE = read('skills/refining-epic/SKILL.md');
 const REF = read('references/reeve-cli.md');
 
 test('the planning skills read the level\'s brief templates', () => {
-  assert.ok(PI.includes('`reeve template ls --level initiative --json`'));
-  assert.ok(RE.includes('`reeve template ls --level epic --json`'));
+  assert.ok(PI.includes('`reeve template ls --json`'));
+  assert.ok(RE.includes('`reeve template ls --json`'));
 });
 test('the skills say what a default, no default and a template\'s own text mean', () => {
   for (const [name, text] of [['planning-initiative', PI], ['refining-epic', RE]]) {
@@ -85,21 +85,35 @@ test('the skills say what a default, no default and a template\'s own text mean'
 test('both skills keep the discovery questions beside a template, append what it has no heading for, and read the known facts under any heading', () => {
   for (const [name, text] of [['planning-initiative', PI], ['refining-epic', RE]]) {
     assert.match(text, /headings add questions and never replace these/, `${name}: step 2`);
-    assert.match(text, /append what the\s+template has no heading for/, `${name}: step 4`);
+    assert.match(text, /append what the\s+template \(or the written brief\) has no heading for/, `${name}: step 4`);
     assert.match(text, /known\s+facts, under whichever heading holds them/, `${name}: triage`);
     assert.match(text, /only\s+when there is such content and no heading/, `${name}: one wording for the appended headings`);
-    assert.match(text, /usage error/, `${name}: a CLI older than 0.9.0`);
-    assert.match(text, /never\s+retry or change that command/, `${name}: never fix the command`);
+    assert.match(text, /usage\s+error/, `${name}: a CLI older than 0.9.0`);
+    assert.match(text, /never\s+retry\s+or\s+change\s+that\s+command/, `${name}: never fix the command`);
     assert.match(text, /placeholder text is\s+never quoted as context/, `${name}: context briefs`);
     assert.match(text, /template the existing brief matched/, `${name}: a non-default match keeps its layout`);
   }
 });
-test('planning-initiative reads the epic templates before it lays new epics out', () => {
-  assert.ok(PI.includes('`reeve template ls --level epic --json`'));
+test('one read of both levels serves the whole run: no second `template ls` in either skill', () => {
+  for (const [name, text] of [['planning-initiative', PI], ['refining-epic', RE]]) {
+    assert.doesNotMatch(text, /template ls --level/, `${name}: one read, no per-level reads`);
+    assert.match(text, /own\s+level only/, `${name}: a brief is compared against its own level's templates`);
+  }
+  assert.match(PI, /epic default\s+template from step 1's `reeve template ls --json` \(no second read\)/);
+});
+test('a brief already written keeps its own headings and order, and only what it lacks is appended', () => {
+  for (const [name, text] of [['planning-initiative', PI], ['refining-epic', RE], ['reference', REF]]) {
+    assert.match(text, /a brief already written\s+\(not empty, not a template's text\)\s+keeps its\s+own headings and their order/, name);
+  }
+});
+test('each skill pins the discovery questions', () => {
+  assert.match(PI, /what is known, what of it is a decision already taken, and what is open/);
+  assert.match(RE, /what is known, what of it is a decision already taken, and what is unknown/);
 });
 test('the reference no longer says no skill reads the templates, and covers the old CLI', () => {
   assert.doesNotMatch(REF, /No skill reads them yet/);
   assert.match(REF, /usage error from a CLI older than 0\.9\.0/);
+  assert.match(REF, /\(\*Updating the CLI\*\)/);
   assert.match(REF, /template the item's existing brief matched|template the existing brief matched/);
 });
 test('"brief template" means the planner\'s template only: Lorekeeper\'s layout reference is brief-layout.md', () => {

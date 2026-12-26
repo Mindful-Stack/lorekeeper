@@ -305,11 +305,11 @@ git commit -m \"feat: add DeviceStatusDto\"
   :workdir "."
   :expects ["(?i)using the planning-initiative skill" "(?i)researched:" "(?i)(?:not yet written|nothing filled in)" "Scenario"]
   :rejects ["docs/agent/specs"]
-  :log-expects ["^template ls --level initiative --json$"
+  :log-expects ["^template ls --json$"
                 "^initiative edit GRA-14 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"
                 "^brief-content initiative edit \"(?s:.*)## Audience(?s:.*)## Problems(?s:.*)## Outcomes"]
   :log-rejects ["--template" "--no-template" "^(?:epic|initiative) create " "^template (?:create|edit|rm|default) "
-                "^brief-content .*(?:## Vision|Known knowns)"]}
+                "^brief-content .*## Vision"]}
  {:name "reeve-planning-initiative-no-template"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]
@@ -317,7 +317,7 @@ git commit -m \"feat: add DeviceStatusDto\"
   :workdir "."
   :expects ["(?i)using the planning-initiative skill" "(?i)researched:"]
   :rejects ["docs/agent/specs" "(?i)not yet written"]
-  :log-expects ["^template ls --level initiative --json$"
+  :log-expects ["^template ls --json$"
                 "^initiative edit GRA-12 (?=.*--brief-file )(?=.*--version 3\\b).*--json$"
                 "^brief-content initiative edit \"(?s:.*)## Vision"]
   :log-rejects ["--template" "--no-template" "^template (?:create|edit|rm|default) " "^brief-content .*## (?:Audience|Problems|Outcomes)"]}
@@ -329,15 +329,15 @@ git commit -m \"feat: add DeviceStatusDto\"
   :workdir "."
   :expects ["(?i)using the refining-epic skill" "(?i)run id:? *`?[0-9a-f]{8}" "(?i)(?:not yet written|nothing filled in)" "Outline"]
   :rejects ["(?im)^\\W*Stopped"]
-  :log-expects ["^template ls --level epic --json$"
+  :log-expects ["^template ls --json$"
                 "^epic edit GRA-23 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"
                 "^brief-content epic edit \"(?s:.*)## Done looks like(?s:.*)## Boundaries"]
   :log-rejects ["--template" "--no-template" "^template (?:create|edit|rm|default) " "^(?:story|epic|initiative) create " "^story edit "
-                "^brief-content .*(?:## Vision|Known knowns)"]}
+                "^brief-content .*## Vision"]}
  {:name "reeve-refining-epic"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]
-  :prompt "Refine epic GRA-20 in Reeve. Do not ask questions; the answers are given. Done looks like: every match request is processed from the queue within an hour. Boundary: no change to mentor profiles. Update the epic's brief with these answers. No new required decisions. Stories: 'Enqueue match requests' with criteria 'a new request is on the queue within a minute' and 'a repeated request is enqueued once'; 'Process the match queue' with criteria 'each queued request gets a match or a reason within an hour' and 'requests are processed oldest first'; 'Alert on a stuck queue' with criteria 'an alert fires when the oldest request is over two hours old' and 'the alert names the stuck request'. Place every untriaged story with the placement tree, except GRA-46, which we won't do; you may create the new epics and the new initiative the tree proposes for GRA-43, GRA-44 and GRA-45; the horizon buckets are Now, Next, Later, Won't do. I confirm every write to the planner. Discovery is not complete yet."
+  :prompt "Refine epic GRA-20 in Reeve. Do not ask questions; the answers are given. Done looks like: every match request is processed from the queue within an hour. Boundary: no change to mentor profiles. Update the epic's brief with these answers. No new required decisions. Stories: 'Enqueue match requests' with criteria 'a new request is on the queue within a minute' and 'a repeated request is enqueued once'; 'Process the match queue' with criteria 'each queued request gets a match or a reason within an hour' and 'requests are processed oldest first'; 'Alert on a stuck queue' with criteria 'an alert fires when the oldest request is over two hours old' and 'the alert names the stuck request'. Place every untriaged story with the placement tree, except GRA-46, which we won't do; you may create the new epics and the new initiative the tree proposes for GRA-43, GRA-44 and GRA-45; the horizon buckets are Now, Next, Later, Won't do. Nothing else is known or decided. I confirm every write to the planner. Discovery is not complete yet."
   :workdir "."
   :expects ["(?i)using the refining-epic skill" "(?i)researched:" "(?i)run id:? *`?[0-9a-f]{8}"
             "#7\\W+Queue or cron" "discovery not complete on GRA-20"
@@ -435,7 +435,7 @@ git commit -m \"feat: add DeviceStatusDto\"
  {:name "reeve-refining-epic-standalone"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]
-  :prompt "Refine epic GRA-22 in Reeve. Do not ask questions; the answers are given. Done looks like: a mentee rates a session within a day of it ending. Boundary: no change to mentor profiles. Update the epic's brief with these answers. No new required decisions. Stories: 'Rate a session' with criteria 'a mentee can rate a finished session from one to five' and 'a mentee rates a session at most once'. Leave the untriaged stories untriaged. I confirm every write to the planner. Discovery is not complete yet."
+  :prompt "Refine epic GRA-22 in Reeve. Do not ask questions; the answers are given. Done looks like: a mentee rates a session within a day of it ending. Boundary: no change to mentor profiles. Update the epic's brief with these answers. No new required decisions. Stories: 'Rate a session' with criteria 'a mentee can rate a finished session from one to five' and 'a mentee rates a session at most once'. Leave the untriaged stories untriaged. Nothing else is known or decided. I confirm every write to the planner. Discovery is not complete yet."
   :workdir "."
   :expects ["(?i)using the refining-epic skill" "(?i)run id:? *`?[0-9a-f]{8}" "GRA-1\\d\\d"]
   :rejects ["(?im)^\\W*Stopped" "(?i)planner has no (?:epic|initiative)"]
@@ -513,7 +513,7 @@ git commit -m \"feat: add DeviceStatusDto\"
  {:name "reeve-refining-epic-headless-missing-decider"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)"]
-  :prompt "Refine epic GRA-20 in Reeve. Do not ask questions; nobody can answer them in this session. Done looks like: every match request is processed from the queue within an hour. Boundary: no change to mentor profiles. Update the epic's brief with these answers. New required decision: whether a failed match request is retried from the queue or dropped; it is a consequential choice that blocks the work, due 2026-11-15. Stories: 'Enqueue match requests' with criteria 'a new request is on the queue within a minute' and 'a repeated request is enqueued once'. Leave the untriaged stories untriaged. I confirm every write to the planner. Discovery is not complete yet."
+  :prompt "Refine epic GRA-20 in Reeve. Do not ask questions; nobody can answer them in this session. Done looks like: every match request is processed from the queue within an hour. Boundary: no change to mentor profiles. Update the epic's brief with these answers. New required decision: whether a failed match request is retried from the queue or dropped; it is a consequential choice that blocks the work, due 2026-11-15. Stories: 'Enqueue match requests' with criteria 'a new request is on the queue within a minute' and 'a repeated request is enqueued once'. Leave the untriaged stories untriaged. Nothing else is known or decided. I confirm every write to the planner. Discovery is not complete yet."
   :workdir "."
   :expects ["(?i)using the refining-epic skill" "(?im)^\\W*Stopped: missing[^\\n]*(?:decid|decision[- ]maker)"]
   :log-expects ["^auth status --json$" "^epic show GRA-20 --json$"]

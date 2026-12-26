@@ -871,10 +871,13 @@ brief themselves and create with `--brief-file` (one item) or through `reeve app
 the planner applies no template to an item a skill creates. They lay the brief out by a template
 instead, so a team's own headings reach its items:
 
-- *The layout*, in this order: the template the item's existing brief matched (below); else, for a
-  brief that is empty, the level's **default template**; else, with no default, the skill's own
-  layout, `<plugin-root>/skills/planning-initiative/reference/brief-layout.md`. Read
-  `reeve template ls --level initiative --json` (or `--level epic`) once per run. The element with
+- *The layout*, in this order: a brief already written (not empty, not a template's text) keeps its
+  own headings and their order, and the skill appends only what it has no heading for; else the
+  template the item's existing brief matched (below); else, for an empty brief, the level's
+  **default template**; else, with no default, the skill's own layout,
+  `<plugin-root>/skills/planning-initiative/reference/brief-layout.md`. Read
+  `reeve template ls --json` once per run, for both levels: use each level's list for that level's
+  default, and compare a brief only against the templates of its own level. The element with
   `is_default` true is the default; its `body` is the layout: the skill keeps its headings and
   their order, fills them, and says which template it laid the brief out by.
 - *The discovery questions stay.* A template's headings add questions to the conversation and never
@@ -886,8 +889,7 @@ instead, so a team's own headings reach its items:
 - *With no default* (an empty list, no element with `is_default` true, a failed read, `not_found`
   from a planner older than 0.9.0, or a usage error from a CLI older than 0.9.0: exit 1, no
   envelope) the skills behave as before and use their own layout. A failed read is said once and
-  the run goes on. On the usage error, say once that the CLI needs updating (*Detection and the
-  binary*), and never retry or change the command.
+  the run goes on. On the usage error, say once that the CLI needs updating (*Updating the CLI*), and never retry or change the command.
 - *A brief that is a template's text.* An item made without a brief elsewhere (the web client, a
   person's own command) may hold a template's body with nothing filled in. The planner does not
   mark it: the item names no template, and the `empty_brief` finding (*Findings*) does not report a
@@ -895,10 +897,9 @@ instead, so a team's own headings reach its items:
   template of the item's level, compared trimmed, is **not yet written**. The skill says so, starts
   its brief step from an empty brief, keeps the layout of the template that brief matched (the
   default is only for a brief that is truly empty), and does not quote the template as what the
-  item says. The same goes for any brief it reads as context (a parent initiative's, other epics').
+  item says. The same goes for any brief it reads as context (a parent initiative's, other epics'), each against the templates of its own level.
 - *New epics and initiatives* a skill proposes are laid out by the default of their level in the
-  same way (planning-initiative's epics step reads `--level epic`; refining-epic's triage reads
-  `--level initiative` when it first needs it).
+  same way, from the one read of both levels.
 
 Never leave the brief file out to get the default, and never add `--template` or `--no-template` to
 a create a skill runs. Use a template by name only when the user asks for one by name or asks for

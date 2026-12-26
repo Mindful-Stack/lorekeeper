@@ -1562,3 +1562,13 @@ test('a link receipt reads its targets from the state it was written under, not 
   const raced = spawnSync(fake, ['link', 'add', 'GRA-31', 'relates-to', 'GRA-32', '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: call.log, REEVE_FAKE_RACE_KIND: 'GRA-32=bug' } });
   assert.equal(JSON.parse(raced.stdout).value[0].item.kind, 'bug');
 });
+test('--json after the positional delimiter is a positional, not the global flag: a malformed delete leaves the template and logs nothing', () => {
+  const log = freshLog();
+  runIn(log, templateArgs('initiative', 'Scenario', 'body'), ADMIN);
+  const before = fs.readFileSync(log, 'utf8');
+  const r = spawnSync(fake, ['template', 'rm', '--', '1', '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log, ...ADMIN } });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /positional argument/);
+  assert.equal(fs.readFileSync(log, 'utf8'), before, 'nothing is logged');
+  assert.equal(runIn(log, ['template', 'ls', '--json']).envelope.value.length, 1, 'template 1 is intact');
+});

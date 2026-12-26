@@ -446,10 +446,11 @@ const itemsOf = () => state.items || {};
 const find = (table, key) => itemsOf()[key] || table[key]
   || Object.values({ ...table, ...itemsOf() }).find((x) => x.external_ref === key && (x.key in table || kindOf(x) === kindOf(Object.values(table)[0])))
   || error('not_found', `no item ${key}`);
-// --external-ref is set once: the same value again is a no-op, another value is refused.
+// --external-ref is set once: the same value again is a no-op, another value is a validation error (handler/import.rs).
+const refSet = (item) => `${item.key} already has external reference ${item.external_ref}; it cannot be changed`;
 const refOf = (item) => {
   if (f['external-ref'] === undefined) return item.external_ref ?? null;
-  if (item.external_ref && item.external_ref !== f['external-ref']) emit({ outcome: 'refused', reasons: [{ reason: 'external_ref_already_set' }] }, 2);
+  if (item.external_ref && item.external_ref !== f['external-ref']) error('validation', refSet(item));
   return f['external-ref'];
 };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
@@ -675,7 +676,6 @@ const editBriefed = (level, fields) => {
     const found = resolveRef(p0, level, st);
     if (!found) return { code: 'not_found', message: `no ${level} ${p0}` };
     const key = found.key;
-    if (f.initiative !== undefined && !resolveRef(f.initiative, 'initiative', st)) return { code: 'not_found', message: `no initiative ${f.initiative}` };
     const [rk, ...rv] = (process.env.REEVE_FAKE_RACE_BRIEF || '').split('=');
     if (rk === key) (st.items ||= {})[key] = { ...found, brief: rv.join('='), version: found.version + 1 };
     const cur = resolveRef(key, level, st);
@@ -687,13 +687,14 @@ const editBriefed = (level, fields) => {
       brief = t.body;
     }
     if (Number(f.version) !== cur.version) return { code: 'conflict', message: `${key} is at version ${cur.version}, not ${f.version}`, extra: { current: cur.version } };
+    // A current-prefix parent passes resolution unchecked; the edit reads it after the version (handler/epics.rs).
+    if (f.initiative !== undefined && !resolveRef(f.initiative, 'initiative', st)) return { code: 'not_found', message: `no initiative ${f.initiative}` };
     const ref = f['external-ref'];
-    if (ref !== undefined && cur.external_ref && cur.external_ref !== ref) return { refused: 'external_ref_already_set' };
+    if (ref !== undefined && cur.external_ref && cur.external_ref !== ref) return { code: 'validation', message: refSet(cur) };
     const value = { ...cur, ...fields(cur), brief, external_ref: ref ?? cur.external_ref ?? null, version: cur.version + 1 };
     (st.items ||= {})[key] = value;
     return { value };
   });
-  if (r.refused) emit({ outcome: 'refused', reasons: [{ reason: r.refused }] }, 2);
   if (r.code) error(r.code, r.message, r.extra);
   ok(r.value);
 };
@@ -843,7 +844,8 @@ const findingsOf = (item, ancestors, storyCount) => {
 // key never satisfies a log expectation.
 if (['story create', 'story edit', 'epic create', 'epic edit'].includes(cmd)) {
   // Resolved at its level, by key and then by external reference (handler/mod.rs `resolve`), and sent on as its key.
-  for (const flag of ['epic', 'initiative']) if (f[flag] !== undefined) f[flag] = (resolveRef(f[flag], flag) || error('not_found', `no ${flag} ${f[flag]}`)).key;
+  // An epic edit's current-prefix parent is left to the edit, which checks it after the template and the version.
+  for (const flag of ['epic', 'initiative']) if (f[flag] !== undefined && !(cmd === 'epic edit' && flag === 'initiative' && /^GRA-[0-9]+$/.test(f[flag]))) f[flag] = (resolveRef(f[flag], flag) || error('not_found', `no ${flag} ${f[flag]}`)).key;
 }
 logCall(); // valid: the call reached the planner (a refusal below is the planner's answer)
 if (process.env.REEVE_FAKE_SIGNIN === 'expired' && cmd !== 'auth status' && cmd !== 'update') error('unauthenticated', 'the session has expired; run `reeve auth login`');

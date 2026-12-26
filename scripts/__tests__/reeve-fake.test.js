@@ -1665,15 +1665,35 @@ test('an edit with --template checks the name before the version, and a found te
   assert.deepEqual([stale.status, stale.envelope.code, stale.envelope.current], [1, 'conflict', epic.version]);
   unchanged(log, 'epic', epic.key, epic);
 });
-test('an edit with --template checks the version before the external reference, which it then refuses as set: nothing written', () => {
+test('an edit with --template checks the version before the external reference, which the planner refuses as a validation error once set: nothing written', () => {
   const log = freshLog();
   runIn(log, templateArgs('epic', 'Outline', '## Outline\n'), ADMIN);
   const epic = blankEpic(log, 1, '--external-ref', 'OLD-7');
   const stale = runIn(log, editArgs('epic', epic.key, epic.version + 1, '--template', 'Outline', '--external-ref', 'NEW-8'));
   assert.deepEqual([stale.status, stale.envelope.code], [1, 'conflict']);
   const set = runIn(log, editArgs('epic', epic.key, epic.version, '--template', 'Outline', '--external-ref', 'NEW-8'));
-  assert.deepEqual([set.status, set.envelope], [2, { outcome: 'refused', reasons: [{ reason: 'external_ref_already_set' }] }]);
+  // handler/import.rs: a Validation error, which the CLI answers as an error envelope, exit 1 (no refused reason)
+  assert.deepEqual([set.status, set.envelope], [1, { outcome: 'error', code: 'validation', message: `${epic.key} already has external reference OLD-7; it cannot be changed` }]);
   unchanged(log, 'epic', epic.key, epic);
+  const story = runIn(log, ['story', 'edit', 'GRA-41', '--version', '1', '--external-ref', 'PIB-1', '--json']).envelope.value;
+  const other = runIn(log, ['story', 'edit', 'GRA-41', '--version', String(story.version), '--external-ref', 'PIB-2', '--json']);
+  assert.deepEqual([other.status, other.envelope], [1, { outcome: 'error', code: 'validation', message: 'GRA-41 already has external reference PIB-1; it cannot be changed' }], 'a story edit alike');
+});
+test("an epic edit checks a current-prefix parent's existence after the template and the version, as the planner does", () => {
+  const log = freshLog();
+  runIn(log, templateArgs('epic', 'Outline', '## Outline\n'), ADMIN);
+  const epic = blankEpic(log, 1);
+  const other = blankEpic(log, 2);
+  const unknown = runIn(log, editArgs('epic', epic.key, epic.version, '--template', 'Nobody', '--initiative', other.key));
+  assert.deepEqual([unknown.status, unknown.envelope.code], [1, 'validation'], 'the template is checked first');
+  const stale = runIn(log, editArgs('epic', epic.key, epic.version + 1, '--template', 'Outline', '--initiative', 'GRA-9999'));
+  assert.deepEqual([stale.status, stale.envelope.code], [1, 'conflict'], 'then the version');
+  const gone = runIn(log, editArgs('epic', epic.key, epic.version, '--template', 'Outline', '--initiative', 'GRA-9999'));
+  assert.deepEqual([gone.status, gone.envelope.code], [1, 'not_found'], 'then the parent');
+  unchanged(log, 'epic', epic.key, epic);
+  // an external reference is resolved before anything else: one that names no initiative is not_found, not logged
+  const missing = spawnSync(fake, editArgs('epic', epic.key, epic.version, '--template', 'Nobody', '--initiative', 'PIB-404'), { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } });
+  assert.equal(JSON.parse(missing.stdout).code, 'not_found');
 });
 test('a stored brief of whitespace only is blank: an edit with --template fills it', () => {
   const log = freshLog();

@@ -110,10 +110,14 @@ const error = (code, message, extra = {}) => emit({ outcome: 'error', code, mess
 const usage = (message) => { process.stderr.write(`error: ${message}\n\nFor more information, try '--help'.\n`); process.exit(1); };
 
 if (argv[0] === '--version') { process.stdout.write('reeve-planner 0.10.0-fake\n'); process.exit(0); }
-if (!argv.includes('--json')) error('validation', 'the fake planner answers --json calls only');
 // `--json` is a global flag taken once (crates/reeve/src/lib.rs): check it before it is filtered out of the words.
-if (argv.filter((a) => a === '--json').length > 1) usage("the argument '--json' cannot be used multiple times");
-const words = argv.filter((a) => a !== '--json');
+// Only before a bare `--`: after it every word is positional, `--json` included. A `--` right after `--body` is that
+// option's value (`comment add --body --`), not the delimiter.
+const delimAt = argv.findIndex((a, i) => a === '--' && argv[i - 1] !== '--body');
+const delim = delimAt < 0 ? argv.length : delimAt;
+const jsonGiven = argv.slice(0, delim).includes('--json'); // enforced after the usage checks, as clap's come first
+if (argv.slice(0, delim).filter((a) => a === '--json').length > 1) usage("the argument '--json' cannot be used multiple times");
+const words = [...argv.slice(0, delim).filter((a) => a !== '--json'), ...argv.slice(delim)];
 
 const DISCOVERY = { pos: 1, val: ['version'], bool: ['complete', 'reopen'], req: ['version'] };
 const PROMISE = { pos: 1, val: ['on', 'to'], bool: ['clear'] };
@@ -200,6 +204,7 @@ for (let i = cmd.split(' ').length; i < words.length; i++) {
   } else usage(`unexpected argument '--${name}' found`);
 }
 if (spec.variadic ? pos.length < spec.pos : pos.length < spec.pos || pos.length > (spec.max ?? spec.pos)) usage(`reeve ${cmd} takes ${spec.pos} positional argument(s), got ${pos.length}`);
+if (!jsonGiven) error('validation', 'the fake planner answers --json calls only');
 for (const r of spec.req || []) if (!(r in f)) usage(`the following required arguments were not provided: --${r}`);
 if (spec === DISCOVERY && !f.complete && !f.reopen) usage('pass --complete or --reopen');
 if (f.kind && !['story', 'bug', 'chore'].includes(f.kind)) usage(`invalid value '${f.kind}' for '--kind'`);

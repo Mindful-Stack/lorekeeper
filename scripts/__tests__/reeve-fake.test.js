@@ -1712,3 +1712,27 @@ test('an unknown template name is echoed trimmed and cut after 200 characters, o
   const epic = blankEpic(log, 2);
   assert.equal(runIn(log, editArgs('epic', epic.key, epic.version, '--template', long)).envelope.message, want);
 });
+test('--json after the positional delimiter is a positional, not the global flag: a malformed delete leaves the template and logs nothing', () => {
+  const log = freshLog();
+  runIn(log, templateArgs('initiative', 'Scenario', 'body'), ADMIN);
+  const before = fs.readFileSync(log, 'utf8');
+  const r = spawnSync(fake, ['template', 'rm', '--', '1', '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log, ...ADMIN } });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /positional argument/);
+  assert.equal(fs.readFileSync(log, 'utf8'), before, 'nothing is logged');
+  assert.equal(runIn(log, ['template', 'ls', '--json']).envelope.value.length, 1, 'template 1 is intact');
+});
+test('a --json after the delimiter is no global flag, and a literal -- body is a value that hides nothing', () => {
+  const log = freshLog();
+  const run = (args) => spawnSync(fake, args, { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } });
+  for (const args of [['search', '--', '--json'], ['goal', 'suggest', '2', 'on_track', '--', '--json']]) {
+    const r = run(args);
+    assert.equal(r.status, 1, args.join(' '));
+    assert.doesNotMatch(r.stdout, /"outcome":"ok"/, args.join(' '));
+  }
+  assert.equal(fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '', '', 'nothing is logged');
+  // `comment add --body --` takes `--` as the body (clap does), so the --json after it is still the global flag
+  const c = run(['comment', 'add', '--item', 'GRA-31', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:1', '--body', '--', '--json']);
+  assert.equal(c.status, 0, c.stderr + c.stdout);
+  assert.equal(JSON.parse(c.stdout).value[0].body, '--');
+});

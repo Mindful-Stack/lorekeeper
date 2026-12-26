@@ -824,6 +824,89 @@ test('resolveExclusions: shared knowledge bases alone count as declared', () => 
     assert.ok(header.includes('knowledge base: from the manifest'), header);
 }));
 
+// ------------------------------------------------ Codex re-review round (lk70)
+
+test('codePart: trailing comment markers follow the language, outside strings', () => {
+    assert.equal(D.codePart('SELECT 1; -- LegacySqlPolicy is gone', '.sql').trim(), 'SELECT 1;');
+    assert.equal(D.codePart('x = 1 --[[ note', '.lua').trim(), 'x = 1');
+    assert.equal(D.codePart('run(); //LegacyThing', '.ts').trim(), 'run();');
+    assert.equal(D.codePart('run(" // "); LegacyRetryPolicy.Go();', '.cs'), 'run(" // "); LegacyRetryPolicy.Go();');
+    assert.equal(D.codePart("x = '# not a comment' # real", '.py').trim(), "x = '# not a comment'");
+    assert.equal(D.codePart('s = "a\\" // b" // c', '.js').trim(), 's = "a\\" // b"');
+    // A marker from another language is code: `#` in C#, `--` in JS.
+    assert.equal(D.codePart('x--; y = a # b', '.js'), 'x--; y = a # b');
+    assert.ok(D.isComment('SELECT 1; -- note', '.sql'));
+    assert.ok(D.isComment('run(); //note', '.ts'));
+    assert.ok(!D.isComment('run(" // ");', '.cs'));
+    assert.equal(D.codePart('"a // b" + LegacyThing', '.js'), '"a // b" + LegacyThing');
+});
+
+test('gather: a removed SQL call replaced by a trailing -- comment is vanished', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'db/q.sql': 'SELECT LegacySqlPolicy();\n',
+        'docs/design.md': 'Queries call LegacySqlPolicy.\n',
+    });
+    write(r, 'db/q.sql', 'SELECT 1; -- LegacySqlPolicy is gone\n');
+    const b = gather(r);
+    assert.ok('LegacySqlPolicy' in b.vanished, JSON.stringify(b.vanished));
+}));
+
+test('gather: a comment marker inside a string does not hide a removed symbol', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/A.cs': 'class A { void Run() { run(" // "); LegacyRetryPolicy.Go(); } }\n',
+        'docs/design.md': 'See LegacyRetryPolicy.\n',
+    });
+    write(r, 'src/A.cs', 'class A { void Run() { run(" // "); } }\n');
+    assert.ok('LegacyRetryPolicy' in gather(r).vanished);
+}));
+
+test('unquotePath: raw non-BMP characters next to escapes', () => {
+    assert.equal(D.unquotePath('"src/📦\\tChargeService.cs"'), 'src/📦\tChargeService.cs');
+});
+
+test('gather: a C-quoted path with an emoji keeps its hunks', () => withTmp((tmp) => {
+    const name = 'src/📦\tChargeService.cs';
+    const r = repoWith(tmp, { [name]: '// about the value\nx = 1;\n' });
+    write(r, name, '// about the value\nx = 2;\n');
+    const b = gather(r);
+    assert.deepEqual(b.changedFiles, [name]);
+    assert.deepEqual(b.comments[name], [[1, '// about the value']]);
+}));
+
+test('gather: removed lines of a code-to-doc rename are read as code', () => withTmp((tmp) => {
+    const body = 'class Legacy {\n    int a = 1;\n    int b = 2;\n    int c = 3;\n    int d = 4;\n    int e = 5;\n}\n';
+    const r = repoWith(tmp, {
+        'src/Legacy.cs': body.replace('    int e = 5;\n', '    int e = 5;\n    void Run() { LegacyRetryPolicy.Go(); }\n'),
+        'docs/design.md': 'See LegacyRetryPolicy.\n',
+    });
+    sh(r, 'mv', 'src/Legacy.cs', 'docs/archive.md');
+    write(r, 'docs/archive.md', body);
+    const b = gather(r);
+    assert.equal(b.renamedOrDeleted[0][0][0], 'R');
+    assert.ok('LegacyRetryPolicy' in b.vanished, JSON.stringify(b.vanished));
+}));
+
+test('gather: grep.column in git config does not leak into hit text', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/ChargeService.cs': 'x = 1;\n',
+        'docs/design.md': 'The ChargeService retries.\n',
+    });
+    sh(r, 'config', 'grep.column', 'true');
+    write(r, 'src/ChargeService.cs', 'x = 2;\n');
+    assert.deepEqual(gather(r).docs['docs/design.md'], [[1, 'ChargeService', 'The ChargeService retries.']]);
+}));
+
+test('gather: an untracked symlink is listed but not read', () => withTmp((tmp) => {
+    fs.writeFileSync(path.join(tmp, 'secret.cs'), '// SECRET\n');
+    const r = repoWith(tmp, { 'src/A.cs': 'x = 1;\n' });
+    fs.symlinkSync(path.join(tmp, 'secret.cs'), path.join(r, 'src/Link.cs'));
+    const b = gather(r);
+    assert.deepEqual(b.untracked, ['src/Link.cs']);
+    const out = D.render(b);
+    assert.ok(out.includes('**Working-tree changes**'), out);
+    assert.ok(!(JSON.stringify(b) + out).includes('SECRET'));
+}));
+
 // ---------------------------------------------------- the skill and its wiring
 
 function read(...p) {

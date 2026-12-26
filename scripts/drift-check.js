@@ -30,14 +30,18 @@ const USAGE = 'usage: drift-check.js [--repo <path>] [--base <ref>] [--pr <n>] [
 const CODE_EXTS = new Set([
     '.cs', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.java',
     '.kt', '.rs', '.sh', '.ps1', '.sql', '.css', '.scss', '.razor', '.cshtml',
-    '.yml', '.yaml', '.tf', '.vue', '.svelte',
+    '.yml', '.yaml', '.tf', '.vue', '.svelte', '.toml', '.rb', '.lua', '.hs',
 ]);
 const DOC_EXTS = new Set(['.md', '.mdx']);
 
 // Line-comment markers by extension; block-comment continuation lines ("* x") and openers
-// ("/*", "<!--", '"""') are recognised for every code file.
-const HASH_EXTS = new Set(['.py', '.sh', '.ps1', '.yml', '.yaml', '.tf']);
-const DASH_EXTS = new Set(['.sql']);
+// ("/*", "<!--", '"""') start a comment line in every code file.
+const SLASH_EXTS = new Set([
+    '.cs', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.go', '.java', '.kt', '.rs',
+    '.scss', '.razor', '.cshtml', '.vue', '.svelte', '.tf',
+]);
+const HASH_EXTS = new Set(['.py', '.sh', '.ps1', '.yml', '.yaml', '.tf', '.toml', '.rb']);
+const DASH_EXTS = new Set(['.sql', '.lua', '.hs']);
 const BLOCK_STARTS = ['/*', '*', '<!--', '@*', '"""', "'''"];
 
 const DECL_RE = /\b(?:class|interface|record|struct|enum|function|def|func|type|const|let|var|namespace|module)\s+([\p{L}_][\p{L}\p{N}_]{2,})/gu;
@@ -95,7 +99,11 @@ function unquotePath(s) {
     for (let i = 0; i < body.length; i++) {
         const c = body[i];
         if (c !== '\\') {
-            bytes.push(...Buffer.from(c, 'utf8'));
+            // A raw span is encoded whole, so a surrogate pair stays one character.
+            let j = i;
+            while (j < body.length && body[j] !== '\\') j++;
+            bytes.push(...Buffer.from(body.slice(i, j), 'utf8'));
+            i = j - 1;
             continue;
         }
         const next = body[++i];
@@ -155,23 +163,47 @@ function isWholeComment(line, ext) {
     return DASH_EXTS.has(ext) && s.startsWith('--');
 }
 
+// The markers that start a trailing comment in a file with extension `ext`.
+function trailingMarkers(ext) {
+    const m = [];
+    if (SLASH_EXTS.has(ext)) m.push('//', '/*');
+    if (ext === '.css') m.push('/*');
+    if (HASH_EXTS.has(ext)) m.push('#');
+    if (DASH_EXTS.has(ext)) m.push('--');
+    return m;
+}
+
+// Where a trailing comment starts on `line`, or -1. Markers inside "…", '…' or `…` string
+// literals (backslash escapes honoured) don't count; in Rust `'` is a lifetime, not a quote.
+function trailingCommentAt(line, ext) {
+    const markers = trailingMarkers(ext);
+    if (!markers.length) return -1;
+    const quotes = ext === '.rs' ? '"' : '"\'`';
+    let quote = null;
+    // A marker that opens the line is isWholeComment's call (`#!` is not a comment).
+    const first = line.length - line.trimStart().length;
+    for (let i = first; i < line.length; i++) {
+        const c = line[i];
+        if (quote) {
+            if (c === '\\') i++;
+            else if (c === quote) quote = null;
+        } else if (quotes.includes(c)) quote = c;
+        else if (i > first && markers.some((mk) => line.startsWith(mk, i))) return i;
+    }
+    return -1;
+}
+
 // A line that is or ends in a comment: `code;  // note` counts.
 function isComment(line, ext) {
-    if (isWholeComment(line, ext)) return true;
-    const s = line.trim();
-    return s.includes(' // ') || (HASH_EXTS.has(ext) && s.includes(' # '));
+    return isWholeComment(line, ext) || trailingCommentAt(line, ext) >= 0;
 }
 
 // The code on a line, without its comment: '' for a comment line, the part before a
 // trailing comment otherwise.
 function codePart(line, ext) {
     if (isWholeComment(line, ext)) return '';
-    let s = line;
-    for (const marker of [' // ', ...(HASH_EXTS.has(ext) ? [' # '] : [])]) {
-        const i = s.indexOf(marker);
-        if (i >= 0) s = s.slice(0, i);
-    }
-    return s;
+    const i = trailingCommentAt(line, ext);
+    return i < 0 ? line : line.slice(0, i);
 }
 
 // Splits a unified diff into { path: { hunks: [[newStart, newLen]], added, removed } }. Paths
@@ -436,7 +468,7 @@ const wordRe = (w) => new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRe(w)}(?![\\p{L}\\
 function grepWords(repo, words, paths) {
     const out = new Map();
     if (!words.size || !paths.length) return out;
-    const args = ['grep', '-z', '-n', '-w', '-I', '-F', '--no-color', '--untracked'];
+    const args = ['grep', '-z', '-n', '--no-column', '-w', '-I', '-F', '--no-color', '--untracked'];
     for (const w of [...words].sort()) args.push('-e', w);
     const res = new Map([...words].map((w) => [w, wordRe(w)]));
     for (const chunk of batches(paths.map(literal))) {
@@ -488,7 +520,7 @@ function gather(repoArg, opts = {}) {
     const lines = (p) => patch[p] || { hunks: [], added: [], removed: [] };
     for (const [st, from, to] of entries) {
         if (st[0] === 'D') diff[from] = { ...lines(from), deleted: true };
-        else diff[to || from] = { ...lines(to || from), deleted: false };
+        else diff[to || from] = { ...lines(to || from), deleted: false, ...(to ? { oldPath: from } : {}) };
     }
     const renames = entries.filter((r) => r[0][0] === 'R' || r[0][0] === 'D');
     const oldPaths = renames.map((r) => r[1]);
@@ -501,9 +533,9 @@ function gather(repoArg, opts = {}) {
     for (const p of untracked) {
         const ext = extOf(p);
         if (!CODE_EXTS.has(ext) && !DOC_EXTS.has(ext)) continue;
+        // Listed as git reports it; only the content read is guarded (a symlink is not read).
         const text = readInside(root, p);
-        if (text === null) continue;
-        diff[p] = { hunks: [], added: text.split(/\r?\n/), removed: [], isNew: true };
+        diff[p] = { hunks: [], added: text === null ? [] : text.split(/\r?\n/), removed: [], isNew: true };
     }
 
     const uncommitted = parsePorcelain(gitZ(root, ['status', '--porcelain', '-z']));
@@ -526,8 +558,11 @@ function gather(repoArg, opts = {}) {
     const addedAll = Object.values(diff).flatMap((d) => d.added);
     // Candidates come from removed code, minus comments; prose the branch removed or added
     // (a doc, an ADR, a comment) neither seeds a candidate nor hides one.
-    const code = (side) => Object.entries(diff).filter(([p]) => CODE_EXTS.has(extOf(p)))
-        .flatMap(([p, d]) => d[side].map((l) => codePart(l, extOf(p))));
+    // A renamed file's removed lines are read as its old path, its added lines as its new one.
+    const code = (side) => Object.entries(diff).flatMap(([p, d]) => {
+        const ext = extOf(side === 'removed' && d.oldPath ? d.oldPath : p);
+        return CODE_EXTS.has(ext) ? d[side].map((l) => codePart(l, ext)) : [];
+    });
     const allCands = [...vanishedCandidates(code('removed'), code('added'))].sort();
     const cands = allCands.slice(0, maxVanished);
 

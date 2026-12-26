@@ -799,7 +799,7 @@ and `in` when the other one is; `label` is the wording for this side ("follows",
 (`level` is initiative, epic or story; `kind` is the linked story's kind, `story`, `bug` or `chore`,
 and null for an epic or an initiative; an older planner sends no `kind`, which reads as null),
 without its delivery state on purpose. Wherever a relations block is printed (`link ls`,
-`story show`, `story context`) a linked bug is marked ▲ and a linked chore ○, as a blocker is;
+`story show`, `story context`, `epic show`, `initiative show`) a linked bug is marked ▲ and a linked chore ○, as a blocker is;
 `--json` carries `item.kind` instead. A web link is
 `{id, title, url}`, the title and the URL as stored. Adding what is already there succeeds and
 changes nothing. A key that names no item is `not_found` (so is every `reeve link` on a planner

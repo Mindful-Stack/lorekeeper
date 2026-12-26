@@ -1377,12 +1377,15 @@ test('what clap refuses of a template command is a usage error: a level, an id, 
     [['template', 'create', '--name', 'A', '--body', 'b', '--json'], /--level/],
     [['template', 'show', 'abc', '--json'], /invalid value 'abc' for '<ID>'/],
     [['template', 'edit', '1', '--name', 'A', '--json'], /--version/],
+    [['template', 'edit', '1', '--version', '1', '--json'], /required arguments were not provided/],
     [['template', 'rm', '--json'], /positional/],
     [['template', 'default', '1', '--version', '1', '--json'], /unexpected argument '--version'/],
   ]) {
-    const r = spawnSync(fake, args, { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: freshLog(), ...ADMIN } });
+    const log = freshLog();
+    const r = spawnSync(fake, args, { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log, ...ADMIN } });
     assert.deepEqual([r.status, r.stdout], [1, ''], args.join(' '));
     assert.match(r.stderr, text, args.join(' '));
+    assert.equal(fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '', '', `${args.join(' ')}: nothing is logged`);
   }
 });
 test('template edit goes under the version read and only a change raises it; rm answers empty and a second rm is ok too', () => {
@@ -1498,4 +1501,37 @@ test('a brief with --template, and --template with --no-template, are usage erro
   runIn(log, ['template', 'default', '1', '--json'], ADMIN);
   const applied = applyIn(log, { id: 'refining-epic:GRA-20:0a1b2c3d:1', epics: [{ name: 'plain', title: 'Plan epic' }] });
   assert.equal(runIn(log, ['epic', 'show', applied.value.items[0].key, '--json']).envelope.value.brief, '');
+});
+
+// reeve#117 (GRA-883, 884, 886, 915): a linked story's kind, the URL fault precedence, blank briefs, trimmed echo.
+test('a linked item carries its kind: a bug, a chore, and null for an epic', () => {
+  const call = linkSession();
+  call(['story', 'edit', 'GRA-32', '--version', '1', '--kind', 'bug', '--json']);
+  call(['story', 'edit', 'GRA-41', '--version', '1', '--kind', 'chore', '--json']);
+  for (const other of ['GRA-32', 'GRA-41', 'GRA-20']) assert.equal(call(['link', 'add', 'GRA-31', 'relates-to', other, '--json']).status, 0);
+  const kinds = call(['link', 'ls', 'GRA-31', '--json']).envelope.value.links.map((l) => [l.item.key, l.item.level, l.item.kind]);
+  assert.deepEqual(kinds.sort(), [['GRA-20', 'epic', null], ['GRA-32', 'story', 'bug'], ['GRA-41', 'story', 'chore']]);
+});
+test('a URL with a user name is refused as that even when it is also too long; a scheme in capitals that does not parse is invalid', () => {
+  const call = linkSession();
+  const add = (url) => call(['link', 'add', 'GRA-20', '--url', url, '--title', 'T', '--json']);
+  const long = add(`https://mia@example.com/${'a'.repeat(1000)}`);
+  assert.deepEqual([long.status, long.envelope.message], [1, "a web link's URL must not hold a user name or password (the part before the @)"]);
+  const caps = add('HTTPS://exa mple.com');
+  assert.deepEqual([caps.status, caps.envelope.message], [1, "a web link's URL is not a valid address: check it for spaces or typos"]);
+});
+test('a whitespace-only brief, inline or from a file, is stored empty; an unknown template is echoed trimmed', () => {
+  const log = freshLog();
+  const brief = (args, input) => { const r = runIn(log, args, {}, input); assert.equal(r.status, 0, r.stdout); return r.envelope.value.brief; };
+  assert.equal(brief(createArgs('initiative', 1, '--brief', ' \n\t')), '');
+  assert.equal(brief(createArgs('epic', 2, '--brief-file', '-'), '  \n'), '');
+  const unknown = runIn(log, createArgs('initiative', 3, '--template', '  Nope '));
+  assert.deepEqual([unknown.status, unknown.envelope.code], [1, 'validation']);
+  assert.match(unknown.envelope.message, /^no initiative brief template is named "Nope": /);
+});
+test('template edit with only --body-file is a change', () => {
+  const log = freshLog();
+  runIn(log, templateArgs('initiative', 'Scenario', 'body'), ADMIN);
+  const r = runIn(log, ['template', 'edit', '1', '--version', '1', '--body-file', '-', '--json'], ADMIN, 'new body\n');
+  assert.deepEqual([r.status, r.envelope.value.body, r.envelope.value.version], [0, 'new body\n', 2]);
 });

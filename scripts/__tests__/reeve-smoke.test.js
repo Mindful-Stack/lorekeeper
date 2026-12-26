@@ -117,6 +117,11 @@ test('readPaths throws on a span it cannot classify and pins the real reference'
     'value.story.web_links[]', 'value.story.web_links[].id', 'value.story.web_links[].title', 'value.story.web_links[].url']);
   assert.deepEqual(of('`reeve link add <KEY> --url'), ['value[]', 'value[].id', 'value[].title', 'value[].url']);
   assert.deepEqual(of('`reeve attachment get'), ['value.path']);
+  // a linked item's kind is read where an item link is (GRA-884)
+  assert.ok(of('`reeve link ls').includes('value.links[].item.kind'));
+  assert.ok(of('`reeve link add <KEY> follows').includes('value[].item.kind'));
+  assert.ok(of('`reeve link rm <KEY> follows').includes('value[].item.kind'));
+  assert.ok(of('`reeve story show').includes('value.links[].item.kind'));
   assert.ok(of('`reeve sprint show <id>').includes('value.at_close.goals[]'));
   assert.ok(of('`reeve decision ls').includes('value[].closed.reason'));
   assert.ok(of('`reeve story ls').includes('value[].story.version'));

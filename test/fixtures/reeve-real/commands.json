@@ -328,7 +328,7 @@
     {
       "row": "`reeve link add <KEY> follows|duplicates|relates-to <OTHER> --json`",
       "argv": ["link", "add", "{{untriaged.key}}", "follows", "{{story.key}}", "--json"],
-      "checks": [{ "at": "value[]", "some": { "type": "follows", "direction": "out", "label": "follows", "item.key": "{{story.key}}", "item.level": "story" } }],
+      "checks": [{ "at": "value[]", "some": { "type": "follows", "direction": "out", "label": "follows", "item.key": "{{story.key}}", "item.level": "story", "item.kind": "story" } }],
       "reads": ["value[].type", "value[].direction", "value[].label", "value[].item.key", "value[].item.level", "value[].item.kind", "value[].item.title"],
       "types": { "value[].type": "string", "value[].direction": "string", "value[].label": "string", "value[].item.key": "string", "value[].item.level": "string", "value[].item.kind": "string|null", "value[].item.title": "string" }
     },

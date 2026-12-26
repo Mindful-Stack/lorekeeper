@@ -796,7 +796,11 @@ its item links, or with `--url` its web links), `link ls` both. An item link is 
 label, item}`: `direction` is `out` when this item is the one that follows, duplicates or relates
 and `in` when the other one is; `label` is the wording for this side ("follows", "is followed by",
 "duplicates", "is duplicated by", "relates to"); `item` is the other item, `{key, level, kind, title}`
-(`level` is initiative, epic or story; `kind` is the linked story's kind, `story`, `bug` or `chore`, and null for an epic or an initiative; an older planner sends no `kind`, which reads as null), without its delivery state on purpose. In the text a person reads (`link ls`, `story show`, `story context`) a linked bug is marked ▲ and a linked chore ○, as a blocker is; `--json` carries `item.kind` instead. A web link is
+(`level` is initiative, epic or story; `kind` is the linked story's kind, `story`, `bug` or `chore`,
+and null for an epic or an initiative; an older planner sends no `kind`, which reads as null),
+without its delivery state on purpose. Wherever a relations block is printed (`link ls`,
+`story show`, `story context`) a linked bug is marked ▲ and a linked chore ○, as a blocker is;
+`--json` carries `item.kind` instead. A web link is
 `{id, title, url}`, the title and the URL as stored. Adding what is already there succeeds and
 changes nothing. A key that names no item is `not_found` (so is every `reeve link` on a planner
 older than 0.8.0: see the version notes at the top), and an item link from an item to itself
@@ -860,7 +864,7 @@ the command passes:
 
 | The create passes | The brief starts as |
 |---|---|
-| `--brief-file <brief file>` or `--brief <md>` | that text, an empty one too (`--brief ''`, an empty file, empty standard input): never a template. The CLI sends it as given; the planner stores a whitespace-only brief as empty |
+| `--brief-file <brief file>` or `--brief <md>` | that text, an empty one too (`--brief ''`, an empty file, empty standard input): never a template. The CLI sends it as given; the planner stores a whitespace-only brief as empty (an older planner stores the whitespace as sent) |
 | `--template <template name>` | the body of the level's template with that name, compared trimmed and without regard to case; a name the level has no template for is a `validation` error ("no initiative brief template is named …") and nothing is created |
 | `--no-template` | empty |
 | none of them | the body of the level's default template; empty when the level has no default |
@@ -899,8 +903,8 @@ goes through a file, as a brief does (*Arguments*). None takes an idempotency ke
 | Command | What it does |
 |---|---|
 | `reeve template create --level initiative\|epic --name <template name> --body-file <body file> --json` | creates a template; `value` is the template, with `is_default` false and `version` 1 (it is not the default until `template default`). The name is 1 to 100 characters on one line, stored trimmed, and unique at its level whatever its case; the body must not be blank. Creating one that is there with the same body changes nothing and answers the stored template, so a retry is safe; the same name with another body is refused (edit that one) |
-| `reeve template edit <id> --version <n> [--name <template name>] [--body-file <body file>] --json` | renames the template, replaces its whole body, or both; `value` is the template with its new `version`. `--version` is the one last read (`template show`); give at least one of `--name`, `--body` and `--body-file`: with none, the command is a usage error (exit 1, nothing sent). Changing a template to what it already is answers `ok` and keeps the version. The level cannot be changed |
-| `reeve template rm <id> --json` | removes the template; `value` is empty (`{}`). If it was the default, its level has none afterwards. Removing one that is already gone, or an id no template ever had, answers `ok` and changes nothing, as `link rm` does, so a retry is safe |
+| `reeve template edit <id> --version <n> [--name <template name>] [--body-file <body file>] --json` | renames the template, replaces its whole body, or both; `value` is the template with its new `version`. `--version` is the one last read (`template show`); give at least one of `--name`, `--body` and `--body-file`: with none, the command is a usage error (exit 1, nothing sent; an older CLI sends it and gets `ok`). Changing a template to what it already is answers `ok` and keeps the version. The level cannot be changed |
+| `reeve template rm <id> --json` | removes the template; `value` is empty (`{}`). If it was the default, its level has none afterwards. Removing one that is already gone, or an id no template ever had, answers `ok` and changes nothing, as `link rm` does, so a retry is safe (an older planner answers `not_found`) |
 | `reeve template default <id> --json` / `reeve template default <id> --clear --json` | marks the template as its level's default, taking the mark off the level's previous one; `--clear` takes the mark off this template if it holds it, and the level then has no default; otherwise nothing changes, and the level's default stays. `value` is the template with its `is_default`; the `version` does not change. Marking the default again changes nothing |
 | `reeve template create --level initiative\|epic --name <template name> --body <md> --json` / `reeve template edit <id> --version <n> --body <md> --json` | a one-line body inline, in place of `--body-file` (the two together are a usage error; `template create` needs one of them) |
 
@@ -920,7 +924,7 @@ goes through a file, as a brief does (*Arguments*). None takes an idempotency ke
 - `conflict` (exit 1, with `current`): the `--version` of a `template edit` is stale. Read the
   template again, show what changed, and retry once with the new version (*Envelope and exit
   status*).
-- `not_found` (exit 1): no template has that id (`template show`, `edit`, `default`; `rm` answers `ok`), or the
+- `not_found` (exit 1): no template has that id (`template show`, `edit`, `default`; `rm` answers `ok`, but an older planner answers `not_found`), or the
   planner is older than 0.9.0 (every `reeve template`: see the version notes at the top).
 
 ## Wording the planner's answers

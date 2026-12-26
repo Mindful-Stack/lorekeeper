@@ -107,14 +107,6 @@ const error = (code, message, extra = {}) => emit({ outcome: 'error', code, mess
 const usage = (message) => { process.stderr.write(`error: ${message}\n\nFor more information, try '--help'.\n`); process.exit(1); };
 
 if (argv[0] === '--version') { process.stdout.write('reeve-planner 0.10.0-fake\n'); process.exit(0); }
-// `--json` is a global flag taken once (crates/reeve/src/lib.rs): check it before it is filtered out of the words.
-// Only before a bare `--`: after it every word is positional, `--json` included. A `--` right after `--body` is that
-// option's value (`comment add --body --`), not the delimiter.
-const delimAt = argv.findIndex((a, i) => a === '--' && argv[i - 1] !== '--body');
-const delim = delimAt < 0 ? argv.length : delimAt;
-const jsonGiven = argv.slice(0, delim).includes('--json'); // enforced after the usage checks, as clap's come first
-if (argv.slice(0, delim).filter((a) => a === '--json').length > 1) usage("the argument '--json' cannot be used multiple times");
-const words = [...argv.slice(0, delim).filter((a) => a !== '--json'), ...argv.slice(delim)];
 
 const DISCOVERY = { pos: 1, val: ['version'], bool: ['complete', 'reopen'], req: ['version'] };
 const PROMISE = { pos: 1, val: ['on', 'to'], bool: ['clear'] };
@@ -178,15 +170,21 @@ const SPEC = {
   'template default': { pos: 1, bool: ['clear'] },
   update: { pos: 0 }, // `reeve update` (kb/ADR-0030): replaces the binary with the build the server offers
 };
+// The arguments as clap reads them (one tokenizer): `--json` is a global flag taken once, anywhere before a bare `--`;
+// `--` ends the options, so every word after it is positional (`--json` included); an option that takes a value
+// consumes the next word, even a `--`. The command is the first one or two words.
+const lead = argv.filter((a) => a !== '--json');
 // A command is one word (`search`) or two (`story ls`).
-const cmd = SPEC[words[0]] ? words[0] : words.slice(0, 2).join(' ');
+const cmd = SPEC[lead[0]] ? lead[0] : lead.slice(0, 2).join(' ');
 const spec = SPEC[cmd] || usage(`unrecognized subcommand: reeve ${cmd}`);
 const pos = [];
 const f = {};
-for (let i = cmd.split(' ').length; i < words.length; i++) {
-  const w = words[i];
-  // As clap: after a bare `--` every word is positional (how a negative number is passed); a single-dash word before it is a flag.
-  if (w === '--') { pos.push(...words.slice(i + 1)); break; }
+let jsonGiven = 0;
+for (let i = 0, seen = 0; i < argv.length; i++) {
+  const w = argv[i];
+  if (seen < cmd.split(' ').length) { if (w === '--json') jsonGiven++; else seen++; continue; } // the command's own words
+  if (w === '--') { pos.push(...argv.slice(i + 1)); break; }
+  if (w === '--json') { jsonGiven++; continue; }
   if (/^-[^-]/.test(w) && cmd.startsWith('template ')) usage(`unexpected argument '${w}' found`);
   if (!w.startsWith('--')) { pos.push(w); continue; }
   const name = w.slice(2);
@@ -194,14 +192,14 @@ for (let i = cmd.split(' ').length; i < words.length; i++) {
   if (!(spec.rep || []).includes(name) && name in f) usage(`the argument '--${name}' cannot be used multiple times`);
   if ((spec.bool || []).includes(name)) f[name] = true;
   else if ((spec.val || []).includes(name) || (spec.rep || []).includes(name)) {
-    if (i + 1 >= words.length) usage(`a value is required for '--${name}'`);
-    const v = words[++i];
+    if (i + 1 >= argv.length) usage(`a value is required for '--${name}'`);
+    const v = argv[++i];
     if (v.length > 1 && v.startsWith('-') && !(cmd === 'comment add' && name === 'body')) usage(`unexpected argument '${v.split(/\s/)[0]} ' found`);
     if ((spec.rep || []).includes(name)) (f[name] ||= []).push(v); else f[name] = v;
   } else usage(`unexpected argument '--${name}' found`);
 }
+if (jsonGiven > 1) usage("the argument '--json' cannot be used multiple times");
 if (spec.variadic ? pos.length < spec.pos : pos.length < spec.pos || pos.length > (spec.max ?? spec.pos)) usage(`reeve ${cmd} takes ${spec.pos} positional argument(s), got ${pos.length}`);
-if (!jsonGiven) error('validation', 'the fake planner answers --json calls only');
 for (const r of spec.req || []) if (!(r in f)) usage(`the following required arguments were not provided: --${r}`);
 if (spec === DISCOVERY && !f.complete && !f.reopen) usage('pass --complete or --reopen');
 if (f.kind && !['story', 'bug', 'chore'].includes(f.kind)) usage(`invalid value '${f.kind}' for '--kind'`);
@@ -279,6 +277,8 @@ for (const [a, b] of [['epic', 'no-epic'], ['owner', 'no-owner'], ['target-month
 const readText = (file) => {
   try { return fs.readFileSync(file === '-' ? 0 : file, 'utf8'); } catch (e) { return error('internal', `reading ${file}: ${e.message}`); }
 };
+// Last of the argument checks, before anything is read: the fake answers --json calls only.
+if (!jsonGiven) error('validation', 'the fake planner answers --json calls only');
 for (const name of ['brief', 'description', 'body']) if (f[`${name}-file`] !== undefined) f[name] = readText(f[`${name}-file`]);
 // The CLI parses the plan into the wire type before sending it (crates/reeve-protocol/src/plan.rs, serde over YAML),
 // so what does not fit is its own `internal` error and is never sent. Per field: 'string' is required, 'string?' may

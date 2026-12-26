@@ -224,10 +224,10 @@ function mainWorktree(root) {
     return main && realLoose(main) !== realLoose(root) ? main : null;
 }
 
-function declaredAdrDir(file, pick) {
+// Whether the JSON file at `file` declares what `pick` reads from it.
+function declares(file, pick) {
     try {
-        const adr = pick(JSON.parse(fs.readFileSync(file, 'utf8')));
-        return !!(adr && adr.localDir);
+        return !!pick(JSON.parse(fs.readFileSync(file, 'utf8')));
     } catch (e) {
         return false;
     }
@@ -238,45 +238,42 @@ function declaredAdrDir(file, pick) {
 //   adr   - ADR homes (this repo's local home, the team KB's shared home, other KBs' homes);
 //   kb    - a knowledge base checked out inside this repo, which has its own update flow.
 // A knowledge base that IS the repo is not excluded: its docs are checked, minus its ADR home.
-// `adrSource` says whether the repo's own ADR home was declared ('manifest') or is the default.
+// `adrSource` and `kbSource` say whether the repo's own ADR home and the knowledge base were
+// declared ('manifest') or are the defaults.
 // A linked worktree outside the household reads the manifest through its main worktree.
 function resolveExclusions(root, env = process.env) {
     let homes = H.resolveHomes(root, env);
-    let from = root;
     if (homes.mode === 'single') {
         const main = mainWorktree(root);
         if (main && H.findHousehold(main)) {
             homes = H.resolveHomes(main, env);
-            from = main;
         }
     }
-    // Paths the resolver built under the main worktree belong under this checkout instead.
-    const remap = (d) => {
-        if (!d || from === root) return d;
-        const rel = path.relative(realLoose(from), realLoose(d));
-        return rel === '' || rel.startsWith('..') || path.isAbsolute(rel) ? d : path.join(root, rel);
-    };
     const name = H.repoFromRemote(homes, G.originUrl(root)) || G.repoName(root);
     const adr = [];
     const kb = [];
     let adrSource = 'default';
+    let kbSource = 'default';
     if (homes.mode === 'household') {
         const entry = homes.repos.find((r) => r && r.name === name);
         adr.push(path.join(root, (entry && entry.adrDir) || homes.config.localDir));
-        if ((entry && entry.adrDir) || declaredAdrDir(path.join(homes.root, 'household.json'), (m) => m.adr)) adrSource = 'manifest';
+        if ((entry && entry.adrDir) || declares(path.join(homes.root, 'household.json'), (m) => m.adr && m.adr.localDir)) adrSource = 'manifest';
+        if (declares(path.join(homes.root, 'household.json'), (m) => m.knowledge_base)) kbSource = 'manifest';
         const kbNames = [homes.teamKb, ...homes.otherKbs.map((k) => k.name)];
-        for (const k of kbNames) kb.push(remap(path.join(homes.root, k)));
-        adr.push(remap(homes.sharedHome), ...homes.otherKbs.map((k) => remap(k.dir)));
+        for (const k of kbNames) kb.push(path.join(homes.root, k));
+        adr.push(homes.sharedHome, ...homes.otherKbs.map((k) => k.dir));
         // This checkout may be a worktree of the KB itself: its shared home is its own.
         if (kbNames.includes(name)) adr.push(path.join(root, 'knowledge', homes.config.sharedDir));
     } else {
         adr.push(homes.localHomes[0].dir);
-        if (declaredAdrDir(path.join(homes.root, '.lorekeeper', 'config.json'), (c) => c.adr)) adrSource = 'manifest';
+        const cfg = path.join(homes.root, '.lorekeeper', 'config.json');
+        if (declares(cfg, (c) => c.adr && c.adr.localDir)) adrSource = 'manifest';
+        if (declares(cfg, (c) => c.knowledgeBasePath)) kbSource = 'manifest';
         if (homes.sharedHome) adr.push(homes.sharedHome);
         if (homes.sharedRoot) kb.push(homes.sharedRoot);
     }
     const prefixes = (dirs) => [...new Set(dirs.map((d) => inside(root, d)).filter((p) => p !== null))].sort();
-    return { adr: prefixes(adr), kb: prefixes(kb), adrSource };
+    return { adr: prefixes(adr), kb: prefixes(kb), adrSource, kbSource };
 }
 
 function underAny(p, prefixes) {
@@ -526,7 +523,7 @@ function render(b, cap = 40) {
     if (nNew) files += `, ${nNew} untracked`;
     const o = [`# Drift candidates — ${b.repo}`, `base \`${b.base}\` (merge-base ${b.mergeBase}), ${files}`];
     const skipped = [...b.exclusions.adr, ...b.exclusions.kb];
-    const source = b.exclusions.adrSource === 'manifest' ? 'from the manifest' : 'default ADR home, nothing declared in a manifest';
+    const source = `ADR home: ${b.exclusions.adrSource === 'manifest' ? 'from the manifest' : 'default, none declared'}; knowledge base: ${b.exclusions.kbSource === 'manifest' ? 'from the manifest' : 'default, none declared'}`;
     o.push(skipped.length
         ? `Skipped as snapshots or a separate update flow (${source}): ${skipped.map((x) => `\`${x}/\``).join(', ')}`
         : `Skipped as snapshots: none (${source})`, '');
@@ -593,7 +590,7 @@ function parseArgs(argv) {
     return flags;
 }
 
-function main(argv) {
+function main(argv, deps = {}) {
     let flags;
     try {
         flags = parseArgs(argv);
@@ -610,7 +607,7 @@ function main(argv) {
             base: flags.base,
             pr: flags.pr && Number(flags.pr),
             context: flags.context === undefined ? undefined : Number(flags.context),
-            prInfo: flags['no-pr'] ? () => ({ error: 'skipped (--no-pr)' }) : undefined,
+            prInfo: flags['no-pr'] ? () => ({ error: 'skipped (--no-pr)' }) : deps.prInfo,
         });
         process.stdout.write(`${flags.json ? JSON.stringify(bundle, null, 1) : render(bundle)}\n`);
         return 0;
@@ -622,7 +619,7 @@ function main(argv) {
 
 module.exports = {
     isComment, parseDiff, looksLikeSymbol, declaredNames, vanishedCandidates, isGenericName,
-    resolveExclusions, isLivingDoc, batches, commentBlocks, gather, render, main,
+    parseArgs, resolveExclusions, isLivingDoc, batches, commentBlocks, gather, render, main,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

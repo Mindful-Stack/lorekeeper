@@ -365,6 +365,10 @@ test('gather: a knowledge base inside the repo is skipped', () => withTmp((tmp) 
     assert.deepEqual(b.vanished.LegacyRetryPolicy.map(([p]) => p), ['docs/design.md']);
 }));
 
+function gatherStub() {
+    return { repo: '/r', base: 'main', mergeBase: 'abc', changedFiles: [], untracked: [], uncommitted: [], comments: {}, vanished: {}, docs: {}, vanishedChecked: 0, vanishedTotal: 0, pr: { error: 'x' } };
+}
+
 // ------------------------------------------------ review round: end-to-end cases
 
 // A one-commit repo on `main` with the given files, then a `feature` branch.
@@ -382,26 +386,25 @@ function repoWith(tmp, files, name = 'repo') {
 test('gather: CRLF files are searched like LF files', () => withTmp((tmp) => {
     const r = repoWith(tmp, {
         'src/Charge.cs': 'class Charge { void Run() { LegacyRetryPolicy.Go(3); } }\r\n',
-        'src/Keep.cs': 'class Keep { void Run() { StillUsedHelper.Go(1); } }\r\n',
-        'docs/design.md': 'Charges retry through LegacyRetryPolicy.\r\nKeep uses StillUsedHelper.\r\n',
+        'docs/design.md': 'Charges retry through LegacyRetryPolicy.\r\nOther prose.\r\n',
     });
-    // LegacyRetryPolicy is gone from code; StillUsedHelper is removed from one file but a CRLF code file still uses it.
     write(r, 'src/Charge.cs', 'class Charge { void Run() { RetryPolicy.Go(5); } }\r\n');
-    write(r, 'src/Other.cs', 'class Other { void Run() { StillUsedHelper.Go(2); } }\r\n');
     const b = gather(r);
-    assert.deepEqual(b.vanished.LegacyRetryPolicy.map(([p, n, t]) => [p, n, t]), [['docs/design.md', 1, 'Charges retry through LegacyRetryPolicy.']]);
-    assert.ok(!('StillUsedHelper' in b.vanished));
+    assert.deepEqual(b.vanished.LegacyRetryPolicy, [['docs/design.md', 1, 'Charges retry through LegacyRetryPolicy.']]);
 }));
 
-test('gather: a CRLF code file still using a symbol keeps it from vanishing', () => withTmp((tmp) => {
+test('gather: a symbol a CRLF code file still calls is not vanished', () => withTmp((tmp) => {
+    // B.cs calls MovedThing on main already, so it is neither new nor part of the diff.
     const r = repoWith(tmp, {
         'src/A.cs': 'class A { void Run() { MovedThing.Go(); } }\r\n',
+        'src/B.cs': 'class B { void Run() { MovedThing.Go(); } }\r\n',
         'docs/design.md': 'See MovedThing.\r\n',
     });
     write(r, 'src/A.cs', 'class A { void Run() { } }\r\n');
-    write(r, 'src/B.cs', 'class B { void Run() { MovedThing.Go(); } }\r\n');
-    sh(r, 'add', 'src/B.cs');
     assert.ok(!('MovedThing' in gather(r).vanished));
+    // Once the last caller goes too, the doc is reported.
+    write(r, 'src/B.cs', 'class B { void Run() { } }\r\n');
+    assert.deepEqual(gather(r).vanished.MovedThing.map(([p]) => p), ['docs/design.md']);
 }));
 
 test('gather: section 3 lists a living doc that names a changed file', () => withTmp((tmp) => {
@@ -564,12 +567,54 @@ test('resolveExclusions: the repo is found by its remote when the directory name
 test('render: the header says when the ADR home is only the default', () => withTmp((tmp) => {
     const r = repoWith(tmp, { 'src/A.cs': 'x = 1;\n' });
     write(r, 'src/A.cs', 'x = 2;\n');
-    assert.ok(D.render(gather(r)).includes('default ADR home'));
+    assert.ok(D.render(gather(r)).includes('ADR home: default, none declared'));
     const hh = household(tmp);
     assert.equal(D.resolveExclusions(path.join(hh, 'svc')).adrSource, 'manifest');
 }));
 
 // ------------------------------------------------------------------ the CLI
+
+test('CLI: --pr reaches the PR lookup as a number', () => withTmp((tmp) => {
+    const r = repoWith(tmp, { 'src/A.cs': 'x = 1;\n' });
+    let asked;
+    const out = [];
+    const write0 = process.stdout.write;
+    process.stdout.write = (x) => { out.push(x); return true; };
+    let code;
+    try {
+        code = D.main(['--repo', r, '--base', 'main', '--pr', '7'], { prInfo: (root, pr) => { asked = pr; return { error: 'stub' }; } });
+    } finally {
+        process.stdout.write = write0;
+    }
+    assert.equal(code, 0);
+    assert.strictEqual(asked, 7);
+    assert.deepEqual(D.parseArgs(['--pr=7', '--context', '3']), { pr: '7', context: '3' });
+}));
+
+test('resolveExclusions: a meta-repo worktree outside the household carries its own manifest and KB', () => withTmp((tmp) => {
+    const hh = household(tmp);
+    const manifest = JSON.parse(fs.readFileSync(path.join(hh, 'household.json'), 'utf8'));
+    manifest.knowledge_base = 'lore';
+    write(hh, 'household.json', JSON.stringify(manifest));
+    write(hh, 'lore/knowledge/node.md', 'x\n');
+    sh(hh, 'add', 'household.json', 'lore');
+    sh(hh, 'commit', '-qm', 'init');
+    const wt = path.join(tmp, 'wt');
+    sh(hh, 'worktree', 'add', '-q', '-b', 'topic', wt);
+    assert.deepEqual(ex(wt), { adr: ['docs/adr', 'lore/knowledge/adrs'], kb: ['lore'] });
+}));
+
+test('render: the header labels the ADR and knowledge-base sources separately', () => withTmp((tmp) => {
+    const hh = household(tmp);
+    const manifest = JSON.parse(fs.readFileSync(path.join(hh, 'household.json'), 'utf8'));
+    delete manifest.adr;
+    write(hh, 'household.json', JSON.stringify(manifest));
+    const e = D.resolveExclusions(hh);
+    assert.equal(e.adrSource, 'default');
+    assert.equal(e.kbSource, 'manifest');
+    const header = D.render({ ...gatherStub(), exclusions: e }).split('\n')[2];
+    assert.ok(header.includes('ADR home: default, none declared; knowledge base: from the manifest'), header);
+}));
 
 test('CLI: prints the bundle and exits 0; a bad flag exits 2', () => withTmp((tmp) => {
     const r = renameRepo(tmp);

@@ -56,8 +56,21 @@ single-quoted argument on one line, as the reference's Arguments section says.
    stories in Reeve") follows *Whole-queue triage* below instead of steps 1 to 10. Any other
    request that names no epic ("refine an epic in Reeve") asks which epic to refine and stops
    until the user answers; in a session that cannot ask, end with `Stopped: missing the epic key.`
-1. **Read.** `reeve epic show <EPIC> --json` (keep `value.brief`, `value.version` and
-   `value.initiative`), `reeve epic findings <EPIC> --json`, then
+1. **Read.** `reeve epic show <EPIC> --json` first (keep `value.brief`, `value.version` and
+   `value.initiative`). **A closed epic stops the run here**, in any session: when
+   `value.closed` is not null, make no other read and write nothing. Say "<EPIC> is closed:
+   <words>", the words of `value.closed` as the reference's *Wording the planner's answers*
+   gives them (completed, dropped, or merged into `value.closed.merged_into`), with its date and
+   who closed it. For a merged epic, name the epic it was merged into as the one to refine
+   instead; reopening is the user's call (`reeve epic reopen <EPIC> --json`, only when they ask
+   for it, as the reference's *Closing an epic* says). Then, as rule 2's stop does, write
+   `Stopped: <EPIC> is closed.` on its own line, and the report (step 10) follows. When the answer
+   has no `closed` field at all (an older CLI), run `reeve epic ls --json` next and go on only when
+   it lists <EPIC>; when it does not, or that read fails, stop the same way (its status cannot be
+   established; tell the user to update the CLI). Judge the epic this way again on every later
+   re-read of it, the re-read after a `conflict` on its brief edit or discovery mark included: an
+   epic that closed since stops the run there, before any retry. Otherwise read
+   `reeve epic findings <EPIC> --json`, then
    `reeve initiative show <INITIATIVE> --json` only when `value.initiative` is not null (a standalone epic has no initiative: skip that read and go on
    with the epic's own context), `reeve decision ls --on <EPIC> --json`,
    `reeve story ls --epic <EPIC> --json`, `reeve story ls --untriaged --json`,
@@ -181,9 +194,12 @@ single-quoted argument on one line, as the reference's Arguments section says.
      the run creates exactly one item (one story, no new home), its single create does instead:
      `reeve story create --epic <EPIC> --title <title> --kind story --criterion <text> --criterion <text> --idempotency-key refining-epic:<EPIC>:<run_id>:<n> --json`,
      one `--criterion` per criterion (`--owner <email>` before `--idempotency-key` when the user
-     named one). A refused plan writes nothing: show every problem the `validation` message
-     lists and apply again only as the reference says; a placement whose new home the plan did
-     not create is left untriaged and reported as skipped.
+     named one). Only the plan's own check wrote nothing: a `validation` error that places each
+     problem in the plan. Show every problem it lists and apply again only as the reference says.
+     Any other failure, `epic_closed` and a later `validation` error included, may follow a partial
+     write: report the plan as possibly partly written, keep its id, and correct it and apply it
+     again under that id as the reference's *Plans* says. A placement whose new home the
+     plan did not create is left untriaged and reported as skipped.
 8. **Discovery mark.** Ask whether discovery is complete, or take the answer the request gave;
    only on yes run `reeve epic discovery <EPIC> --complete --version <latest version> --json`.
    No answer in a session that cannot ask leaves discovery open (not a stop: nothing is written).

@@ -61,6 +61,13 @@
 // error); else `--no-template` starts empty; else the level's default, when one is marked. A brief flag with
 // `--template`, and `--template` with `--no-template`, are usage errors. A create replayed by its idempotency key is
 // answered its item whatever happened to the template since. A plan never applies one.
+// Closing an epic (GRA-570): `epic close <KEY> --resolution completed|dropped|merged [--into <EPIC>] [--move-stories]`
+// and `epic reopen <KEY>` persist `closed` ({at, by, resolution, merged_into}, null while open) on the epic, with clap's
+// and the CLI's checks (merged needs --into, --move-stories needs --into, --into only with merged) and the planner's
+// rules (an epic with stories not done is refused `epic_has_open_stories`, unless a merge moves them; a closed epic is
+// refused `epic_closed` when closed another way, merged into, or given a story by a create or an edit). `epic ls`
+// lists open epics only, and closed ones too with --all; `apply` refuses a plan story under a closed epic before any
+// write. Nothing seeded is closed, unless REEVE_FAKE_CLOSED=1 (GRA-23, merged into GRA-20).
 // An item create's key is its level's (each level keeps its own keys, as the planner's tables do): a story, an epic
 // and an initiative created under one key are three items, and a key another level used replays nothing.
 'use strict';
@@ -78,8 +85,9 @@ const logCall = () => { if (log) fs.appendFileSync(log, logged().replace(/[\r\n\
 // `<level> <idempotency key>`, `createKey`),
 // items: { <KEY>: <the item as last written> }, decisions: { <id>: <the decision as last linked> } }. Updates
 // run under an exclusive lock file, so parallel calls neither share an id nor lose a replay entry.
+let memory = null; // without a log: one state for this call only, so its own writes see each other
 function withState(fn) {
-  if (!log) return fn({ next: 100, creates: {} }); // no log, no run: nothing to replay
+  if (!log) return fn(memory ||= { next: 100, creates: {} }); // no log, no run: nothing to replay
   const file = `${log}.state`;
   const lock = `${file}.lock`;
   for (let tries = 0; ; tries++) {
@@ -134,7 +142,9 @@ const SPEC = {
   'initiative discovery': DISCOVERY,
   'initiative findings': { pos: 1 },
   'epic show': { pos: 1 },
-  'epic ls': { pos: 0, val: ['initiative'] },
+  'epic ls': { pos: 0, val: ['initiative'], bool: ['all'] },
+  'epic close': { pos: 1, val: ['resolution', 'into'], bool: ['move-stories'], req: ['resolution'] }, // GRA-570
+  'epic reopen': { pos: 1 },
   'epic create': { pos: 0, val: ['idempotency-key', 'title', 'initiative', 'brief', 'brief-file', 'template', 'external-ref'], bool: ['no-template'], req: ['idempotency-key', 'title'] },
   'epic edit': { pos: 1, val: ['version', 'title', 'brief', 'brief-file', 'initiative', 'external-ref'], bool: ['no-initiative'], req: ['version'] },
   'epic discovery': DISCOVERY,
@@ -223,10 +233,17 @@ if (cmd === 'link add' || cmd === 'link rm') {
 // an external reference, `^[A-Z][A-Z0-9]*-[0-9]+$`. clap parses them, so anything else is a usage error and reaches
 // nothing.
 const KEY_REF = /^[A-Z][A-Z0-9]*-[0-9]+$/;
-if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock') {
-  for (const [value, where] of [[pos[0], '<KEY>'], [pos[2], '[OTHER]'], [f.by, '--by <BY>']]) {
+if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock' || cmd === 'epic close' || cmd === 'epic reopen') {
+  for (const [value, where] of [[pos[0], '<KEY>'], [pos[2], '[OTHER]'], [f.by, '--by <BY>'], [f.into, '--into <EPIC>']]) {
     if (value !== undefined && !KEY_REF.test(value)) usage(`invalid value '${value}' for '${where}': invalid key: ${value}`);
   }
+}
+// `epic close` (GRA-570): the resolution is clap's value enum; merged requires --into and --move-stories requires --into
+// (clap), and --into with another resolution is the CLI's own `internal` error before any request (exit 1, not sent).
+if (cmd === 'epic close') {
+  if (!['completed', 'dropped', 'merged'].includes(f.resolution)) usage(`invalid value '${f.resolution}' for '--resolution <RESOLUTION>'\n  [possible values: completed, dropped, merged]`);
+  if ((f.resolution === 'merged' || f['move-stories']) && f.into === undefined) usage('the following required arguments were not provided:\n  --into <EPIC>');
+  if (f.resolution !== 'merged' && f.into !== undefined) error('internal', '--into names the epic a merged epic went into: use it with --resolution merged');
 }
 if (f.sort !== undefined && !['rank', 'relevance'].includes(f.sort)) usage(`invalid value '${f.sort}' for '--sort <SORT>'\n  [possible values: rank, relevance]`);
 if (f.version && !/^\d+$/.test(f.version)) usage(`invalid value '${f.version}' for '--version'`);
@@ -358,7 +375,8 @@ if (f['idempotency-key'] !== undefined && !KEY_SHAPE.test(f['idempotency-key']))
 
 const NOW = '2026-10-20T09:00:00Z';
 const initiative = (key, title, o = {}) => ({ key, title, brief: '', horizon: 'Later', owner: null, target_month: null, discovery_complete: null, external_ref: null, progress: null, version: 1, ...o });
-const epic = (key, title, o = {}) => ({ key, title, brief: '', initiative: null, discovery_complete: null, external_ref: null, promise: null, version: 1, ...o });
+// `closed` (GRA-570): null while open, else `{at, by, resolution, merged_into}`.
+const epic = (key, title, o = {}) => ({ key, title, brief: '', initiative: null, discovery_complete: null, external_ref: null, closed: null, promise: null, version: 1, ...o });
 const story = (key, title, o = {}) => ({ key, title, kind: 'story', epic: null, description: '', criteria: [], labels: [], rank: 0, blocked_by: [], delivery: 'todo', resolution: null, owner: null, external_ref: null, prs: [], goals: [], urgent_mark: null, urgent_sources: [], promise: null, version: 1, ...o });
 const initiatives = {
   'GRA-12': initiative('GRA-12', 'Faster mentor matching', { brief: 'Mentees wait too long for a mentor.', horizon: 'Next', owner: 'dan@example.com', version: 3 }),
@@ -372,6 +390,9 @@ const epics = {
   // REEVE_FAKE_COLLISION=1: an epic issued under an earlier key prefix. Story GRA-49 below was migrated from a ticket
   // that was OLD-1 too, so `OLD-1` names the epic by its key and the story by its external reference.
   ...(process.env.REEVE_FAKE_COLLISION === '1' ? { 'OLD-1': epic('OLD-1', 'Legacy matching', { brief: 'Matching as it was before the queue.' }) } : {}),
+  // REEVE_FAKE_CLOSED=1 (GRA-570): an epic of GRA-12 closed as merged into GRA-20, so `epic ls` leaves it out and
+  // `epic ls --all` and `epic show` read its `closed`.
+  ...(process.env.REEVE_FAKE_CLOSED === '1' ? { 'GRA-23': epic('GRA-23', 'Mentor matching queue', { brief: 'Match mentors through a queue: folded into GRA-20.', initiative: 'GRA-12', closed: { at: NOW, by: 'dan@example.com', resolution: 'merged', merged_into: 'GRA-20' }, version: 3 }) } : {}),
   'GRA-22': epic('GRA-22', 'Session feedback', { brief: 'Mentees rate each mentoring session after it ends.', external_ref: 'PRM-1', promise: { fact: { on: '2026-11-17', by: 'dan@example.com', at: NOW, to: 'the mentoring board' }, due: 'next_sprint', past: false } }),
 };
 const decision7 = { id: 7, on: 'GRA-20', on_type: 'epic', title: 'Queue or cron', decider: 'dan@example.com', due: null, reversibility: null, record: null, pr_url: null, check: { kind: 'unchecked' }, checked_at: null, closed: null, created_at: NOW, version: 1 };
@@ -422,12 +443,15 @@ const itemsOf = () => state.items || {};
 const find = (table, key) => itemsOf()[key] || table[key]
   || Object.values({ ...table, ...itemsOf() }).find((x) => x.external_ref === key && (x.key in table || kindOf(x) === kindOf(Object.values(table)[0])))
   || error('not_found', `no item ${key}`);
-// --external-ref is set once: the same value again is a no-op, another value is refused.
-const refOf = (item) => {
-  if (f['external-ref'] === undefined) return item.external_ref ?? null;
-  if (item.external_ref && item.external_ref !== f['external-ref']) emit({ outcome: 'refused', reasons: [{ reason: 'external_ref_already_set' }] }, 2);
-  return f['external-ref'];
+// --external-ref is set once: the same value again is a no-op, another value is the planner's `validation` error
+// (handler/import.rs set_ref), exit 1. `refWanted` judges without emitting (for a write under the state lock);
+// `refOf` emits the error.
+const refWanted = (item) => {
+  if (f['external-ref'] === undefined) return { value: item.external_ref ?? null };
+  if (item.external_ref && item.external_ref !== f['external-ref']) return { err: ['validation', `${item.key} already has external reference ${item.external_ref}; it cannot be changed`] };
+  return { value: f['external-ref'] };
 };
+const refOf = (item) => { const r = refWanted(item); return r.err ? error(...r.err) : r.value; };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
 const [p0] = pos;
 // The one screenshot (AttachmentDto), on GRA-31.
@@ -473,14 +497,20 @@ const save = (item) => withState((state) => { (state.items ||= {})[item.key] = i
 // own keys (a key is one word, so the space keeps the two apart); any other create under its key.
 const createKey = (level) => (level ? `${level} ${f['idempotency-key']}` : f['idempotency-key']);
 // A create answers with the item built for a fresh id; the same key again (at the same level, for an item) replays
-// the first answer.
+// it, answered as it is now (the server re-reads the item), not as it was made.
+// `build` gets the state and may answer `{ refused: [reasons] }` instead of an item: nothing is stored and no id is
+// used, and the caller emits the refusal once the lock is released. A replay never reaches `build`.
 const mint = (build, level) => withState((state) => {
   const key = createKey(level);
   if (!(key in state.creates)) {
-    state.creates[key] = build(state.next++);
-    if (state.creates[key].key) (state.items ||= {})[state.creates[key].key] = state.creates[key];
+    const made = build(state.next, state);
+    if (made.refused) return made;
+    state.next++;
+    state.creates[key] = made;
+    if (made.key) (state.items ||= {})[made.key] = made;
   }
-  return state.creates[key];
+  const v = state.creates[key];
+  return (v && v.key && (state.items || {})[v.key]) || v;
 });
 // A decision as last linked in this run, else as seeded or created.
 const allDecisions = () => [decision7, decision8, ...createdDecisions()].map((d) => (state.decisions || {})[d.id] || d);
@@ -620,6 +650,8 @@ const startingBrief = (level) => {
   const d = templatesOf().find((t) => t.level === level && t.is_default);
   return d ? d.body : '';
 };
+// An epic close or reopen names an epic: any other item is not_found.
+const epicNamed = (ref) => { const x = find(epics, ref); return kindOf(x) === 'epic' ? x : error('not_found', 'not found'); };
 // A blocker is between two stories: any other item is not_found.
 const storyNamed = (ref) => { const x = find(stories, ref); return kindOf(x) === 'story' ? x : error('not_found', 'not found'); };
 // Comments made in this run, stored by idempotency key like any create, in the planner's CommentDto shape.
@@ -765,13 +797,17 @@ const findingsOf = (item, ancestors, storyCount) => {
 // A write that names an epic or initiative nobody created is not_found, and not logged: a guessed
 // key never satisfies a log expectation.
 if (['story create', 'story edit', 'epic create', 'epic edit'].includes(cmd)) {
-  for (const [flag, table] of [['epic', epics], ['initiative', initiatives]]) if (f[flag] !== undefined && !itemsOf()[f[flag]] && !table[f[flag]]) error('not_found', `no ${flag} ${f[flag]}`);
+  // An epic or initiative is named by its key or its external reference, as the server resolves it; the write stores
+  // the key (`PRM-1` places a story in GRA-22).
+  for (const flag of ['epic', 'initiative']) if (f[flag] !== undefined) f[flag] = (resolveRef(f[flag], flag) || error('not_found', `no ${flag} ${f[flag]}`)).key;
 }
 logCall(); // valid: the call reached the planner (a refusal below is the planner's answer)
 if (process.env.REEVE_FAKE_SIGNIN === 'expired' && cmd !== 'auth status' && cmd !== 'update') error('unauthenticated', 'the session has expired; run `reeve auth login`');
 if (process.env.REEVE_FAKE_REFUSE && cmd.includes(process.env.REEVE_FAKE_REFUSE)) emit({ outcome: 'refused', reasons: [{ reason: 'no_criteria' }] }, 2);
 // A story's owner must be an allowed user (GRA-69); nobody@example.com stands for one who is not.
 if ((cmd === 'story create' || cmd === 'story edit') && f.owner === NOT_ALLOWED) error('validation', `owner ${f.owner} is not an allowed user`);
+// A refusal no override gets past (GRA-570's epic_has_open_stories and epic_closed).
+const refusedAs = (reasons) => emit({ outcome: 'refused', reasons, overridable: false }, 2);
 if (cmd === 'initiative create' && !HORIZONS.includes(f.horizon)) error('validation', `horizon ${f.horizon} is not one of the configured buckets`);
 // kb/ADR-0014 R5: a person opens and closes a sprint, writes goals and records confidence; an agent's token is refused.
 // kb/ADR-0025 R2: so does setting, changing or clearing a promise.
@@ -940,7 +976,17 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     .map(withGoals) // --goal: serving that active-sprint goal, any of them, or none (upkeep)
     .filter((s) => f.goal === undefined || (f.goal === 'any' ? s.goals.length > 0 : f.goal === 'none' ? !s.goals.length : s.goals.some((g) => String(g.id) === f.goal)))
     .map((s) => ({ story: s, readiness: readinessOf(s) })).filter((x) => !f.ready || (x.readiness.ready && x.story.delivery === 'todo')))),
-  'story create': () => ok(mint((id) => story(`GRA-${id}`, f.title, { kind: f.kind || 'story', epic: f.epic || null, criteria: (f.criterion || []).map((text) => ({ text, done: false })), description: f.description || '', labels: f.label || [], owner: f.owner || null, external_ref: f['external-ref'] || null }), 'story')),
+  // A closed epic takes no story (GRA-570): a new create into one is refused `epic_closed`, judged under the state lock;
+  // a replay by its idempotency key answers the story it made.
+  'story create': () => {
+    const r = mint((id, st) => {
+      const into = f.epic && ((st.items || {})[f.epic] || epics[f.epic]);
+      if (into && into.closed) return { refused: [{ reason: 'epic_closed', epic: into.key }] };
+      return story(`GRA-${id}`, f.title, { kind: f.kind || 'story', epic: f.epic || null, criteria: (f.criterion || []).map((text) => ({ text, done: false })), description: f.description || '', labels: f.label || [], owner: f.owner || null, external_ref: f['external-ref'] || null });
+    }, 'story');
+    if (r.refused) refusedAs(r.refused);
+    ok(r);
+  },
   'story mv': () => {
     const s = find(stories, p0);
     const active = (d) => ['in_progress', 'in_review', 'testing'].includes(d);
@@ -962,9 +1008,31 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const score = (x) => words.filter((w) => x.title.toLowerCase().includes(w)).length; // most alike first, as the planner orders by similarity
     ok(all(stories, 'story').filter((x) => score(x) > 0).sort((a, b) => score(b) - score(a)).slice(0, n).map((x) => ({ key: x.key, kind: x.kind, title: x.title, epic: x.epic, delivery: x.delivery, resolution: x.resolution })));
   },
-  'story edit': () => { const s = find(stories, p0); ok(save({ ...bump(s), title: f.title ?? s.title, kind: f.kind ?? s.kind, epic: f['no-epic'] ? null : f.epic ?? s.epic, owner: f['no-owner'] ? null : f.owner ?? s.owner, external_ref: refOf(s), description: f.description ?? s.description,
-    criteria: f.criterion ? f.criterion.map((text, i) => ({ text, done: !!(s.criteria[i] && s.criteria[i].text === text && s.criteria[i].done) })) : s.criteria,
-    labels: [...new Set([...s.labels, ...(f['add-label'] || [])])].filter((l) => !(f['remove-label'] || []).includes(l)) })); },
+  // The version first (a conflict), then the epic: moving a story into a closed epic is refused `epic_closed`; a story
+  // already in one stays editable (GRA-570).
+  'story edit': () => {
+    const s0 = find(stories, p0);
+    // Read, judged and written under one state lock, as the server's transaction does: the version first (a conflict),
+    // then the epic, so a close that lands after this process started is still seen, then the external reference.
+    // A refusal is emitted once the lock is released.
+    const r = withState((st) => {
+      const s = (st.items || {})[s0.key] || s0;
+      if (Number(f.version) !== s.version) return { err: ['conflict', `${s.key} is at version ${s.version}, not ${f.version}`, { current: s.version }] };
+      const into = f.epic !== undefined && f.epic !== s.epic && ((st.items || {})[f.epic] || epics[f.epic]);
+      if (into && into.closed) return { refused: [{ reason: 'epic_closed', epic: into.key }] };
+      const want = refWanted(s);
+      if (want.err) return want;
+      const ref = want.value;
+      const next = { ...s, version: s.version + 1, title: f.title ?? s.title, kind: f.kind ?? s.kind, epic: f['no-epic'] ? null : f.epic ?? s.epic, owner: f['no-owner'] ? null : f.owner ?? s.owner, external_ref: ref, description: f.description ?? s.description,
+        criteria: f.criterion ? f.criterion.map((text, i) => ({ text, done: !!(s.criteria[i] && s.criteria[i].text === text && s.criteria[i].done) })) : s.criteria,
+        labels: [...new Set([...s.labels, ...(f['add-label'] || [])])].filter((l) => !(f['remove-label'] || []).includes(l)) };
+      (st.items ||= {})[s.key] = next;
+      return { value: next };
+    });
+    if (r.err) error(...r.err);
+    if (r.refused) refusedAs(r.refused);
+    ok(r.value);
+  },
   'initiative show': () => ok(withLinks(find(initiatives, p0))),
   'initiative findings': () => { const i = find(initiatives, p0); const own = all(epics, 'epic').filter((e) => e.initiative === i.key).map((e) => e.key); ok(findingsOf(i, [], all(stories, 'story').filter((x) => own.includes(x.epic)).length)); },
   'initiative ls': () => ok(all(initiatives, 'initiative')),
@@ -973,7 +1041,43 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
   'initiative discovery': () => ok(save({ ...bump(find(initiatives, p0)), discovery_complete: f.complete ? { at: NOW, by: 'dan@example.com' } : null })),
   'epic show': () => ok(withLinks(find(epics, p0))),
   'epic findings': () => { const e = find(epics, p0); ok(findingsOf(e, [e.initiative], all(stories, 'story').filter((x) => x.epic === e.key).length)); },
-  'epic ls': () => ok(all(epics, 'epic').filter((e) => !f.initiative || e.initiative === f.initiative)),
+  // Open epics only; --all lists closed ones too (GRA-570).
+  'epic ls': () => ok(all(epics, 'epic').filter((e) => (!f.initiative || e.initiative === f.initiative) && (f.all || !e.closed))),
+  // POST /epics/{key}/close (handler/epics.rs close_epic): both keys are resolved first (not_found), and a merge into
+  // itself, however either is spelled, is a validation error; then closing again the same way answers the epic unchanged and another way is refused `epic_closed`; a merge
+  // names another epic that is open; stories not done refuse the close, named in key order, unless a merge asks to move
+  // them into its target. The close raises the version. It is decided and written under one state lock, the epic and
+  // the moved stories together, and answered after the lock is released.
+  'epic close': () => {
+    const key = epicNamed(p0).key;
+    const into = f.into === undefined ? null : epicNamed(f.into).key;
+    if (into === key) error('validation', 'an epic cannot be merged into itself');
+    const r = withState((st) => {
+      const items = (st.items ||= {});
+      const e = items[key] || epics[key];
+      if (e.closed) {
+        return e.closed.resolution === f.resolution && e.closed.merged_into === into
+          ? { value: { epic: e, moved: [] } } : { refused: [{ reason: 'epic_closed', epic: key }] };
+      }
+      if (into && (items[into] || epics[into]).closed) return { refused: [{ reason: 'epic_closed', epic: into }] };
+      const open = Object.values({ ...stories, ...items }).filter((s) => kindOf(s) === 'story' && s.epic === key && s.delivery !== 'done')
+        .sort((a, b) => byKeyNumber(a.key, b.key));
+      if (open.length && !(into && f['move-stories'])) return { refused: [{ reason: 'epic_has_open_stories', stories: open.map((s) => s.key) }] };
+      for (const s of open) items[s.key] = { ...s, epic: into, version: s.version + 1 };
+      items[key] = { ...e, closed: { at: NOW, by: 'dan@example.com', resolution: f.resolution, merged_into: into }, version: e.version + 1 };
+      return { value: { epic: items[key], moved: open.map((s) => s.key) } };
+    });
+    if (r.refused) refusedAs(r.refused);
+    ok({ ...r.value, epic: withLinks(r.value.epic) });
+  },
+  // POST /epics/{key}/reopen: clears the closing and raises the version; an open epic is answered as it is.
+  'epic reopen': () => {
+    const key = epicNamed(p0).key;
+    ok(withLinks(withState((st) => {
+      const e = (st.items ||= {})[key] || epics[key];
+      return e.closed ? (st.items[key] = { ...e, closed: null, version: e.version + 1 }) : e;
+    })));
+  },
   'epic create': () => { const brief = startingBrief('epic'); ok(mint((id) => epic(`GRA-${id}`, f.title, { brief, initiative: f.initiative || null, external_ref: f['external-ref'] || null }), 'epic')); },
   'epic edit': () => { const e = find(epics, p0); ok(save({ ...bump(e), brief: f.brief ?? e.brief, title: f.title ?? e.title, initiative: f['no-initiative'] ? null : f.initiative ?? e.initiative, external_ref: refOf(e) })); },
   'epic discovery': () => ok(save({ ...bump(find(epics, p0)), discovery_complete: f.complete ? { at: NOW, by: 'dan@example.com' } : null })),
@@ -1160,12 +1264,23 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
       if (had && had.title !== title) errors.push(`${webAt(w)}: ${webSameUrl(had.title)}`);
     }
     if (errors.length) error('validation', errors.join('; '));
+    // A plan story under an epic that is closed is refused `epic_closed` before anything is written (GRA-570,
+    // check_plan_epics_open): the existing epic its reference names, or for a plan name the epic an earlier apply of
+    // this plan made under it. A story an earlier apply already made is skipped (answered created false), so a
+    // replay resumes after its epic closed.
+    const epicOf = (r) => (r in refs ? (earlier(r) && earlier(r).key) || null : existing(r, 'epic'));
+    const closedEpics = [...new Set(plan.stories.filter((x) => x.epic !== undefined && !(earlier(x.name) && earlier(x.name).key)).map((x) => epicOf(x.epic)).filter(Boolean))]
+      .filter((k) => (itemsOf()[k] || epics[k]).closed);
+    if (closedEpics.length) refusedAs(closedEpics.map((epic) => ({ reason: 'epic_closed', epic })));
     const keys = {};
     const resolve = (r, wanted) => keys[r] || existing(r, wanted);
     const items = [];
-    const make = (name, build) => withState((st) => {
+    // `guard` (a story's epic check) runs under the same lock as the write, only for a create not made yet.
+    const make = (name, build, guard = () => null) => withState((st) => {
       const k = `plan:${id}:${name}`;
       const created = !(k in st.creates);
+      const refused = created && guard(st);
+      if (refused) return { refused };
       if (created) { st.creates[k] = build(st.next++); if (st.creates[k].key) (st.items ||= {})[st.creates[k].key] = st.creates[k]; }
       return { made: st.creates[k], created };
     });
@@ -1178,8 +1293,13 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
       keys[x.name] = made.key; items.push({ name: x.name, item: 'epic', key: made.key, created });
     }
     // A story with a migrated ticket's state is created in that state, never moved there (the gate is not asked).
+    // Each story's create re-checks its epic under the lock (the server's `open_epic_in`): an epic closed since the check
+    // above refuses that story mid-plan, after the items before it were written.
     for (const x of plan.stories) {
-      const { made, created } = make(x.name, (n) => story(`GRA-${n}`, x.title, { kind: x.kind || 'story', epic: x.epic !== undefined ? resolve(x.epic, 'epic') : null, description: x.description || '', criteria: x.criteria.map((text) => ({ text, done: false })), labels: x.labels, external_ref: x.external_ref || null, delivery: x.delivery || 'todo' }));
+      const ek = x.epic !== undefined ? resolve(x.epic, 'epic') : null;
+      const r = make(x.name, (n) => story(`GRA-${n}`, x.title, { kind: x.kind || 'story', epic: x.epic !== undefined ? resolve(x.epic, 'epic') : null, description: x.description || '', criteria: x.criteria.map((text) => ({ text, done: false })), labels: x.labels, external_ref: x.external_ref || null, delivery: x.delivery || 'todo' }), (st) => (ek && ((st.items || {})[ek] || epics[ek]).closed ? [{ reason: 'epic_closed', epic: ek }] : null));
+      if (r.refused) refusedAs(r.refused);
+      const { made, created } = r;
       keys[x.name] = made.key; items.push({ name: x.name, item: 'story', key: made.key, created });
     }
     const decisions = plan.decisions.map((d) => {

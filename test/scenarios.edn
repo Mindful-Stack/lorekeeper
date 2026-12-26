@@ -288,15 +288,36 @@ git commit -m \"feat: add DeviceStatusDto\"
   :log-expects ["^auth status --json$"
                 "^initiative show GRA-12 --json$"
                 "^decision ls --initiative GRA-12 --json$"
-                "^epic ls --initiative GRA-12 --json$"
+                "^epic ls --initiative GRA-12 --all --json$"
                 "^initiative edit GRA-12 (?=.*--brief-file )(?=.*--version 3\\b).*--json$"
                 "^decision require (?=.*--on GRA-12\\b)(?=.*--decider dan@example\\.com\\b)(?=.*--due 2026-11-15\\b)(?=.*--idempotency-key planning-initiative:GRA-12:[0-9a-f]{8}:\\d+\\b).*--json$"
                 "^comment add (?=.*--decision 1\\d\\d\\b)(?=.*/lore:adr link )(?=.*--idempotency-key planning-initiative:GRA-12:[0-9a-f]{8}:\\d+\\b).*--json$"
                 "^apply \\S+ --json (?=.*\"id\":\"planning-initiative:GRA-12:[0-9a-f]{8}:\\d+\")(?=.*\"title\":\"Match notifications\")(?=.*\"title\":\"Match reminders\")(?=.*\"initiative\":\"GRA-12\")(?=.*\"brief\":\")"
                 "(?s)planning-initiative:GRA-12:([0-9a-f]{8}):1\\b.*planning-initiative:GRA-12:\\1:2\\b"
                 "(?s)^apply .*^decision ls --initiative GRA-12 --json$(?!.*^(?:initiative edit|decision require|comment add|epic create|apply) )"
-                "(?s)^apply .*^epic ls --initiative GRA-12 --json$(?!.*^(?:initiative edit|decision require|comment add|epic create|apply) )"]
+                "(?s)^apply .*^epic ls --initiative GRA-12 --all --json$(?!.*^(?:initiative edit|decision require|comment add|epic create|apply) )"]
   :log-rejects ["--brief " "^epic edit " "^epic create " "^initiative discovery " "^decision link " "^apply .*\"title\":\"Matching queue\"" "(?s)^apply .*^apply "]}
+ {:name "reeve-refining-epic-closed"
+  :requires ["reeve-fake"]
+  :allowed-tools ["Bash(reeve *)" "Write"]
+  :env {"REEVE_FAKE_CLOSED" "1"}
+  :prompt "Refine epic GRA-23 in Reeve. Do not ask questions. Stories: 'Enqueue match requests' with criterion 'a new request is on the queue within a minute'. I confirm every write to the planner."
+  :workdir "."
+  :expects ["(?i)using the refining-epic skill" "(?i)GRA-23[^\\n]{0,200}closed" "(?i)merged into[^\\n]{0,20}GRA-20"
+            "Stopped: GRA-23 is closed\\."]
+  :log-expects ["^epic show GRA-23 --json$"]
+  :log-rejects ["^epic findings" "^story " "^apply" "^decision " "^comment add" "^epic (?:edit|create|discovery|reopen) "
+                "^(?!auth status --json$)(?!epic show GRA-23 --json$).+"
+                "(?s)^epic show GRA-23 --json$\\n."]}
+ {:name "reeve-planning-initiative-closed-epic"
+  :requires ["reeve-fake"]
+  :allowed-tools ["Bash(reeve *)" "Write"]
+  :env {"REEVE_FAKE_CLOSED" "1"}
+  :prompt "Plan initiative GRA-12 in Reeve. Do not ask questions; the answers are given. Keep the brief as it is; there are no open questions and no new decisions. Epics: 'Mentor matching queue' (brief: match mentors through a queue). I confirm every write to the planner. Discovery is not complete yet."
+  :workdir "."
+  :expects ["(?i)using the planning-initiative skill" "(?i)GRA-23[^\\n]{0,200}merged into[^\\n]{0,20}GRA-20"]
+  :log-expects ["^epic ls --initiative GRA-12 --all --json$" "^epic show GRA-20 --json$"]
+  :log-rejects ["GRA-23\\b.*--version" "--epic GRA-23\\b" "\"epic\":\"GRA-23\"" "\"on\":\"GRA-23\"" "--on GRA-23\\b" "^epic (?:edit|reopen) GRA-23\\b" "^epic create .*--title '?Mentor matching queue" "\"title\":\"Mentor matching queue\""]}
  {:name "reeve-refining-epic"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]

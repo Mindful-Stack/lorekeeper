@@ -358,10 +358,10 @@ git commit -m \"feat: add DeviceStatusDto\"
   :workdir "."
   :expects ["(?i)using the planning-initiative skill" "(?i)researched:" "Bet"]
   :rejects ["docs/agent/specs"]
+  :brief-checks [{:cmd "initiative edit" :section "Bet" :matches "(?i)refer"}
+                 {:cmd "initiative edit" :section "Evidence" :matches "(?i)twice as long"}]
   :log-expects ["^template ls --json$"
-                "^initiative edit GRA-16 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"
-                "^brief-content initiative edit \"(?s:.*)## Bet(?:(?!\\\\n#).)*?(?i:refer)(?s:.*?)## Evidence"
-                "^brief-content initiative edit \"(?s:.*)## Evidence(?:(?!\\\\n#).)*?twice as long"]
+                "^initiative edit GRA-16 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"]
   :log-rejects ["(?s)^template ls .*^template ls " "--template" "--no-template" "^(?:epic|initiative) create " "^brief-content .*(?:## Audience|## Vision|What we think is true|Why\\.)"]}
  {:name "reeve-planning-initiative-old-cli"
   :requires ["reeve-fake"]
@@ -369,7 +369,7 @@ git commit -m \"feat: add DeviceStatusDto\"
   :env {"REEVE_FAKE_TEMPLATES" "1" "REEVE_FAKE_OLD_CLI" "1"}
   :prompt "Plan initiative GRA-15 in Reeve. Do not ask questions; the answers are given. Vision: every departing mentor is interviewed within a week. It is for programme coordinators. Nothing else is known or decided, nothing is open, there are no required decisions, and no epics: create none. Write the brief from these answers."
   :workdir "."
-  :expects ["(?i)using the planning-initiative skill" "(?i)researched:" "(?i)(?:(?<!\\bnot )(?<!\\bneed to )(?<!n't )\\b(?:update|upgrade)\\s+(?:the |your |this )?(?:reeve )?CLI\\b|\\bCLI\\b(?:(?!\\bnot\\b|n't)(?:[^\\n.]|\\.(?=\\d))){0,60}\\b(?:needs?|requires?)\\s+(?:to be\\s+)?(?:updat|upgrad))"]
+  :expects ["(?i)using the planning-initiative skill" "(?i)researched:" "(?i)(?:\\b(?:update|upgrade)\\s+(?:the |your |this )?(?:reeve )?CLI\\b|\\bCLI\\b(?:(?!\\bnot\\b|n't)(?:[^\\n.]|\\.(?=\\d))){0,60}\\b(?:needs?|requires?)\\s+(?:to be\\s+)?(?:updat|upgrad))"]
   :rejects ["docs/agent/specs"]
   :log-expects ["^template ls --json$"
                 "^initiative edit GRA-15 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"

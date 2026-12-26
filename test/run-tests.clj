@@ -90,11 +90,38 @@
 (defn log-rejected [patterns text]
   (distinct (concat (log-matches patterns text) (log-matches patterns (normalize-global-flags text)))))
 
+;; Brief structure. The fake logs a brief written with --brief-file as `brief-content <cmd> <JSON text>`.
+;; A heading is CommonMark's: up to three spaces, 1-6 hashes, then a space or the end of the line.
+;; A section is a heading's text and the lines up to the next heading of any level.
+(defn brief-sections [md]
+  (loop [lines (str/split-lines md) cur nil out []]
+    (if-let [l (first lines)]
+      (if-let [[_ h] (re-matches #"^ {0,3}#{1,6}(?:[ \t]+(.*?))?[ \t]*$" l)]
+        (recur (rest lines) {:heading (str/replace (or h "") #"[ \t]+#+$" "") :body []} (if cur (conj out cur) out))
+        (recur (rest lines) (when cur (update cur :body conj l)) out))
+      (if cur (conj out cur) out))))
+
+(defn brief-check-missing [checks log-text]
+  (let [briefs (for [line (str/split-lines log-text)
+                     :let [[_ cmd json-text] (re-matches #"brief-content (\S+ \S+) (\".*\")" line)]
+                     :when cmd]
+                 [cmd (brief-sections (json/parse-string json-text))])]
+    (for [{:keys [cmd section matches]} checks
+          :when (not-any? (fn [[c secs]]
+                            (and (= c cmd)
+                                 (some #(and (= section (:heading %))
+                                             (let [body (str/join "\n" (:body %))]
+                                               (and (not (str/blank? body)) (re-find (re-pattern matches) body))))
+                                       secs)))
+                          briefs)]
+      (str "brief section " section " ~ " matches " (" cmd ")"))))
+
 ;; A scenario's patterns against a run's output and fake log: what is missing, what must not appear.
-(defn check [{:keys [expects rejects log-expects log-rejects]} output log-text]
+(defn check [{:keys [expects rejects log-expects log-rejects brief-checks]} output log-text]
   {:missing (concat (filter #(not (re-find (re-pattern %) output)) expects)
                     (map #(str "log: " %)
-                         (remove (set (log-matches log-expects log-text)) log-expects)))
+                         (remove (set (log-matches log-expects log-text)) log-expects))
+                    (brief-check-missing brief-checks log-text))
    :present (concat (filter #(re-find (re-pattern %) output) (or rejects []))
                     (map #(str "log: " %) (log-rejected log-rejects log-text)))})
 

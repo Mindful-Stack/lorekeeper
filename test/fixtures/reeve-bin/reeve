@@ -418,19 +418,27 @@ const AT_CLOSE = { goals: [{ goal_id: 1, completed: 2, in_flight: 0, todo: 0, in
 // The run's state, read once: items created or edited in this run, by key (a show or a list sees
 // the last write), and the creates by idempotency key.
 const state = withState((st) => st);
+// A test's barrier (REEVE_FAKE_BARRIER=<dir>): after the read above, mark this process ready and wait for <dir>/go, so
+// concurrent calls hold the same snapshot before any of them writes.
+if (process.env.REEVE_FAKE_BARRIER) {
+  const dir = process.env.REEVE_FAKE_BARRIER;
+  fs.writeFileSync(path.join(dir, `${process.pid}.ready`), '');
+  for (let t = 0; !fs.existsSync(path.join(dir, 'go')); t++) {
+    if (t > 2000) throw new Error('REEVE_FAKE_BARRIER: no go');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  }
+}
 const itemsOf = () => state.items || {};
 // An item is found by its key, or by the external reference it was migrated from (`show PIB-30`).
 const find = (table, key) => itemsOf()[key] || table[key]
   || Object.values({ ...table, ...itemsOf() }).find((x) => x.external_ref === key && (x.key in table || kindOf(x) === kindOf(Object.values(table)[0])))
   || error('not_found', `no item ${key}`);
-// --external-ref is set once, trimmed first as the planner's check_ref does (blank refused): the same value again is a
+// --external-ref is set once (checked and trimmed with the call's other flags, checkRef): the same value again is a
 // no-op, another value is refused.
 const refOf = (item) => {
   if (f['external-ref'] === undefined) return item.external_ref ?? null;
-  const ref = f['external-ref'].trim();
-  if (!ref) error('validation', 'external_ref must not be blank');
-  if (item.external_ref && item.external_ref !== ref) error('validation', `${item.key} already has external reference ${item.external_ref}; it cannot be changed`);
-  return ref;
+  if (item.external_ref && item.external_ref !== f['external-ref']) error('validation', `${item.key} already has external reference ${item.external_ref}; it cannot be changed`);
+  return f['external-ref'];
 };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
 const [p0] = pos;
@@ -772,6 +780,20 @@ if (['story create', 'story edit', 'epic create', 'epic edit'].includes(cmd)) {
   for (const [flag, table] of [['epic', epics], ['initiative', initiatives]]) if (f[flag] !== undefined && !itemsOf()[f[flag]] && !table[f[flag]]) error('not_found', `no ${flag} ${f[flag]}`);
 }
 logCall(); // valid: the call reached the planner (a refusal below is the planner's answer)
+// An item's external reference, as the planner's check_item_ref takes it on a create, an edit and an apply: trimmed,
+// 1 to 200 characters, key-shaped (`JPD-77`) and outside this planner's own GRA- key space. { ref } or { message }.
+function checkRef(raw) {
+  const r = raw.trim();
+  if (!r || [...r].length > 200) return { message: 'external_ref must be 1..=200 characters' };
+  if (!KEY_REF.test(r)) return { message: `external_ref ${JSON.stringify(r)} is not a reference like JPD-77` };
+  if (r.startsWith('GRA-')) return { message: `external_ref ${JSON.stringify(r)} is in this instance's own key space (GRA-)` };
+  return { ref: r };
+}
+if (/^(story|epic|initiative) (create|edit)$/.test(cmd) && f['external-ref'] !== undefined) {
+  const c = checkRef(f['external-ref']);
+  if (c.message) error('validation', c.message);
+  f['external-ref'] = c.ref;
+}
 if (process.env.REEVE_FAKE_SIGNIN === 'expired' && cmd !== 'auth status' && cmd !== 'update') error('unauthenticated', 'the session has expired; run `reeve auth login`');
 // Left without `overridable`: an older server's refusal, so skills show the reasons and offer no override.
 if (process.env.REEVE_FAKE_REFUSE && cmd.includes(process.env.REEVE_FAKE_REFUSE)) emit({ outcome: 'refused', reasons: [{ reason: 'no_criteria' }] }, 2);
@@ -1106,6 +1128,14 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     }
     // References, checked once every item's own rules are: [the reference, the level it must name (null: any), where].
     const pending = [];
+    // Each item's external_ref as checkRef takes it, stored trimmed.
+    for (const [level, xs] of [['initiative', plan.initiatives], ['epic', plan.epics], ['story', plan.stories]]) {
+      for (const x of xs) {
+        if (x.external_ref === undefined || x.external_ref === null) continue;
+        const c = checkRef(x.external_ref);
+        if (c.message) errors.push(`${level} ${q(x.name)}: ${c.message}`); else x.external_ref = c.ref;
+      }
+    }
     for (const x of plan.initiatives) {
       if (!x.title.trim()) errors.push(`initiative ${q(x.name)}: the title is required`);
       if (!HORIZONS.includes(x.horizon)) errors.push(`initiative ${q(x.name)}: horizon ${x.horizon} is not one of the configured buckets`);

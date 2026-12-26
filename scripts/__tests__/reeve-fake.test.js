@@ -194,9 +194,11 @@ test('story ls filters by text, kind, initiative, urgency and openness, and sort
   assert.ok(keys('--text', 'pib-9').includes('GRA-47'));
   assert.ok(keys('--text', 'survey').includes('GRA-47'), 'the description matches too');
   // relevance: the named key, then the equal external reference, then title matches, then the rest
-  call(['story', 'edit', 'GRA-41', '--version', '1', '--external-ref', 'match', '--json']);
-  assert.deepEqual(keys('--text', 'match', '--sort', 'relevance'), ['GRA-41', 'GRA-31', 'GRA-32', 'GRA-40', 'GRA-42', 'GRA-45', 'GRA-46', 'GRA-47']);
-  assert.deepEqual(keys('--text', 'match', '--sort', 'rank'), ['GRA-31', 'GRA-32', 'GRA-40', 'GRA-41', 'GRA-42', 'GRA-45', 'GRA-46', 'GRA-47']);
+  call(['story', 'edit', 'GRA-41', '--version', '1', '--external-ref', 'MATCH-7', '--json']);
+  call(['story', 'edit', 'GRA-42', '--version', '1', '--description', 'Follows MATCH-7', '--json']);
+  const titled = call(['story', 'create', '--title', 'Import the MATCH-7 tickets', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:9', '--json']).value.key;
+  assert.deepEqual(keys('--text', 'match-7', '--sort', 'relevance'), ['GRA-41', titled, 'GRA-42']);
+  assert.deepEqual(keys('--text', 'match-7', '--sort', 'rank'), ['GRA-41', 'GRA-42', titled]);
   assert.equal(call(['story', 'ls', '--sort', 'relevance', '--json']).code, 'validation');
   assert.equal(call(['story', 'ls', '--text', ' ', '--json']).code, 'validation');
   assert.equal(call(['story', 'ls', '--text', 'x'.repeat(201), '--json']).code, 'validation');
@@ -920,7 +922,7 @@ test('story mv to done without --resolution is refused resolution_required, as t
   const refused = { outcome: 'refused', overridable: false, reasons: [{ reason: 'resolution_required' }] };
   const r = runIn(log, ['story', 'mv', 'GRA-45', 'done', '--json']);
   assert.deepEqual([r.status, r.envelope], [2, refused], 'from todo');
-  runIn(log, ['story', 'mv', 'GRA-43', 'in-progress', '--json']);
+  assert.equal(runIn(log, ['story', 'mv', 'GRA-43', 'in-progress', '--json']).envelope.value.delivery, 'in_progress', 'the setup start succeeds');
   const active = runIn(log, ['story', 'mv', 'GRA-43', 'done', '--json']);
   assert.deepEqual([active.status, active.envelope], [2, refused], 'from in progress');
   assert.equal(runIn(log, ['story', 'show', 'GRA-45', '--json']).envelope.value.delivery, 'todo', 'nothing moved');
@@ -936,8 +938,8 @@ test('story mv --resolution takes completed or dropped only; anything else, empt
 });
 test('story mv: two concurrent moves from one version, one wins and the other is a conflict', async () => {
   const { spawn } = require('node:child_process');
-  const go = (log, args) => new Promise((resolve) => {
-    const c = spawn(fake, args, { env: { ...process.env, REEVE_FAKE_LOG: log } });
+  const go = (log, args, barrier) => new Promise((resolve) => {
+    const c = spawn(fake, args, { env: { ...process.env, REEVE_FAKE_LOG: log, REEVE_FAKE_BARRIER: barrier } });
     let out = '';
     c.stdout.on('data', (d) => { out += d; });
     c.on('close', (status) => resolve({ status, envelope: JSON.parse(out) }));
@@ -945,12 +947,15 @@ test('story mv: two concurrent moves from one version, one wins and the other is
   for (let i = 0; i < 5; i++) {
     const log = freshLog();
     const v = runIn(log, ['story', 'mv', 'GRA-43', 'in-progress', '--json']).envelope.value.version;
-    // Hold the state lock until both processes wait on it, so both read the same story before either writes.
-    const lock = `${log}.state.lock`;
-    fs.writeFileSync(lock, '');
-    const both = Promise.all(['dropped', 'completed'].map((res) => go(log, ['story', 'mv', 'GRA-43', 'done', '--resolution', res, '--version', String(v), '--json'])));
-    await new Promise((r) => setTimeout(r, 400));
-    fs.unlinkSync(lock);
+    // REEVE_FAKE_BARRIER: each process stops after its first read of the state until the test opens the gate, so both
+    // hold the same snapshot of the story before either moves it.
+    const barrier = fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-barrier-'));
+    const both = Promise.all(['dropped', 'completed'].map((res) => go(log, ['story', 'mv', 'GRA-43', 'done', '--resolution', res, '--version', String(v), '--json'], barrier)));
+    for (let t = 0; fs.readdirSync(barrier).length < 2; t++) {
+      assert.ok(t < 400, 'both processes reach the barrier');
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    fs.writeFileSync(path.join(barrier, 'go'), '');
     const [a, b] = await both;
     const wins = [a, b].filter((r) => r.status === 0);
     assert.equal(wins.length, 1, `run ${i}: exactly one move wins, got ${JSON.stringify([a.envelope, b.envelope])}`);
@@ -968,6 +973,26 @@ test('--external-ref is trimmed before it is compared: a padded repeat is a no-o
   assert.deepEqual([other.status, other.envelope.code, other.envelope.message], [1, 'validation', 'GRA-22 already has external reference PRM-1; it cannot be changed']);
   const set = runIn(log, ['story', 'edit', 'GRA-45', '--version', '1', '--external-ref', '  PIB-77 ', '--json']);
   assert.equal(set.envelope.value.external_ref, 'PIB-77', 'set trimmed on an item that has none');
+});
+test('--external-ref is checked as the planner checks it, on create, edit and apply: a key-shaped reference of 1 to 200 characters outside its own key space', () => {
+  const log = freshLog();
+  const created = runIn(log, ['story', 'create', '--title', 'Padded', '--external-ref', ' PIB-77 ', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:1', '--json']).envelope.value;
+  assert.equal(created.external_ref, 'PIB-77', 'stored trimmed on create');
+  const again = runIn(log, ['story', 'edit', created.key, '--version', String(created.version), '--external-ref', ' PIB-77 ', '--json']);
+  assert.deepEqual([again.status, again.envelope.value.external_ref], [0, 'PIB-77'], 'the same padded reference on edit is a no-op');
+  const bad = [['invalid', 'external_ref "invalid" is not a reference like JPD-77'], ['GRA-99', 'external_ref "GRA-99" is in this instance\'s own key space (GRA-)'], ['  ', 'external_ref must be 1..=200 characters'], [`A-${'1'.repeat(199)}`, 'external_ref must be 1..=200 characters']];
+  for (const [ref, message] of bad) {
+    for (const argv of [['story', 'edit', 'GRA-45', '--version', '1'], ['epic', 'edit', 'GRA-20', '--version', '1'], ['initiative', 'edit', 'GRA-13', '--version', '1'],
+      ['story', 'create', '--title', 'T', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:2'], ['epic', 'create', '--title', 'T', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:3'],
+      ['initiative', 'create', '--title', 'T', '--horizon', 'Now', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:4']]) {
+      const r = runIn(log, [...argv, '--external-ref', ref, '--json']);
+      assert.deepEqual([r.status, r.envelope.code, r.envelope.message], [1, 'validation', message], `${argv.slice(0, 2).join(' ')} ${JSON.stringify(ref)}`);
+    }
+  }
+  const plan = applyIn(log, { id: 'p', initiatives: [{ name: 'i', title: 'I', horizon: 'Now', external_ref: 'invalid' }], epics: [{ name: 'e', title: 'E', external_ref: 'GRA-99' }], stories: [{ name: 's', title: 'S', external_ref: ' ' }] });
+  assert.equal(plan.message, 'initiative "i": external_ref "invalid" is not a reference like JPD-77; epic "e": external_ref "GRA-99" is in this instance\'s own key space (GRA-); story "s": external_ref must be 1..=200 characters');
+  const trimmed = applyIn(log, { id: 'q', stories: [{ name: 's', title: 'S', external_ref: ' PIB-78 ' }] });
+  assert.equal(runIn(log, ['story', 'show', trimmed.value.items[0].key, '--json']).envelope.value.external_ref, 'PIB-78', 'a plan stores it trimmed');
 });
 test('blocked_by: a blocker in review owned by someone else refuses a start, with its delivery and owner', () => {
   const log = freshLog();

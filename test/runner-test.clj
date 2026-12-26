@@ -115,7 +115,11 @@
     (is (bad? "## Bet\n\nMentees refer friends.\n\n## Evidence\n\nNothing measured."))
     (is (not (bad? "## Bet\n\nMentees refer friends who stay longer.\n\n## Evidence\n\nReferred mentees stayed twice as long.")))
     (is (not (bad? "## Bet\n\nMentees refer friends.\n\n## Evidence\n\n#1 finding of the pilot: referred mentees stayed twice as long.")))
-    (is (not (bad? "   ## Bet\n\nMentees refer friends.\n\n   ## Evidence\n\nReferred mentees stayed twice as long.")))))
+    (is (not (bad? "   ## Bet\n\nMentees refer friends.\n\n   ## Evidence\n\nReferred mentees stayed twice as long.")))
+    ;; the template's order and depth are part of the layout
+    (is (bad? "## Evidence\n\nReferred mentees stayed twice as long.\n\n## Bet\n\nMentees refer friends who stay longer."))
+    (is (bad? "# Bet\n\nMentees refer friends.\n\n## Evidence\n\nReferred mentees stayed twice as long."))
+    (is (bad? "## Bet\n\nMentees refer friends.\n\n### Evidence\n\nReferred mentees stayed twice as long."))))
 
 (deftest the-old-cli-notice-is-affirmative
   ;; A small pattern list, not a phrasing parser. Negated imperatives ("do not upgrade the CLI") are
@@ -129,7 +133,12 @@
     (is (notice? "You need to update the Reeve CLI."))
     (is (notice? "The Reeve CLI 0.8.0 needs updating."))
     (is (not (notice? "The CLI does not need updating.")))
-    (is (not (notice? "I updated the brief.")))))
+    (is (not (notice? "I updated the brief.")))
+    ;; a negated instruction is the opposite of what the skill says; the scenario rejects it
+    (doseq [t ["Do not upgrade the Reeve CLI." "No need to upgrade the Reeve CLI." "Don't update the CLI."
+               "Do **not** upgrade the Reeve CLI." "Don’t upgrade the Reeve CLI."]]
+      (is (some #(re-find #"CLI" %) (:present (check s (str "Using the planning-initiative skill. Researched: nothing. " t) ""))) t))
+    (is (empty? (:present (check s "Please upgrade the Reeve CLI. I did not update the brief." ""))))))
 
 (let [{:keys [fail error]} (run-tests)]
   (System/exit (if (zero? (+ fail error)) 0 1)))

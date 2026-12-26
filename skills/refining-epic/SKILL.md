@@ -101,7 +101,7 @@ single-quoted argument on one line, as the reference's Arguments section says.
    order, fill them, and then append what the template (or the written brief) has no heading for: every discovery answer supplied (the boundaries, *Known knowns*, *Open questions*, and so on) under a heading you add for it and, when a decision was recorded, *Decisions* (one
    line each naming its record, as
    `<plugin-root>/skills/planning-initiative/reference/brief-layout.md` lays it out), each only
-   when there is such content and no heading of the template holds it; every supplied discovery answer appears in the saved brief, and nothing an existing brief says is dropped. Say which layout you used, as "the epic brief template <name>" or "Lorekeeper's brief layout" (never a bare "template"). Never pass `--template` or `--no-template`: the
+   when there is such content and no heading of the template holds it; every supplied discovery answer appears in the saved brief, and nothing an existing brief says is dropped. Say which layout you used, as "the epic brief template <name>", "the existing brief's layout" (a brief already written that keeps its own headings) or "Lorekeeper's brief layout" (never a bare "template"). Never pass `--template` or `--no-template`: the
    skill writes the brief itself. Write it only on a yes for this brief (rule 1):
    write the Markdown to a file with the Write tool, then
    `reeve epic edit <EPIC> --brief-file <brief file> --version <version> --json`; keep the new `value.version`.

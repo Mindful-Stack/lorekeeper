@@ -128,7 +128,8 @@ if (!argv.includes('--json')) error('validation', 'the fake planner answers --js
 if (argv.filter((a) => a === '--json').length > 1) usage("the argument '--json' cannot be used multiple times");
 const words = argv.filter((a) => a !== '--json');
 // REEVE_FAKE_OLD_CLI=1: a CLI older than 0.9.0 has no `template` command: clap's usage error, no envelope, exit 1 (GRA-916).
-if (process.env.REEVE_FAKE_OLD_CLI === '1' && words[0] === 'template') usage(`unrecognized subcommand 'template'`);
+// An unknown subcommand is logged, unlike a malformed call: the scenario counts the attempts the skill makes.
+if (process.env.REEVE_FAKE_OLD_CLI === '1' && words[0] === 'template') { logCall(); usage(`unrecognized subcommand 'template'`); }
 
 const DISCOVERY = { pos: 1, val: ['version'], bool: ['complete', 'reopen'], req: ['version'] };
 const PROMISE = { pos: 1, val: ['on', 'to'], bool: ['clear'] };

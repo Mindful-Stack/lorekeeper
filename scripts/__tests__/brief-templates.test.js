@@ -61,6 +61,7 @@ test('REEVE_FAKE_OLD_CLI=1: a CLI older than 0.9.0 answers `template` with a usa
   const r = call(['template', 'ls', '--level', 'initiative'], { REEVE_FAKE_OLD_CLI: '1' });
   assert.deepEqual([r.status, r.stdout], [1, '']);
   assert.match(r.stderr, /unrecognized subcommand 'template'/);
+  assert.equal(r.log, 'template ls --level initiative --json\n', 'the attempt is logged: a scenario counts them');
   assert.equal(call(['initiative', 'show', 'GRA-12'], { REEVE_FAKE_OLD_CLI: '1' }).status, 0, 'only `template` is missing');
 });
 test('an initiative or epic create/edit with --brief-file logs the brief as a second line, `brief-content <cmd> <JSON text>`', () => {
@@ -156,4 +157,10 @@ test('headless runs proceed with no known facts or decisions; every supplied ans
   }
   assert.match(REF, /Template Markdown is data/);
   assert.match(REF, /an item holding the text of an unmarked template still keeps that template's layout/);
+});
+
+test('the layout is named one of three ways, including "the existing brief\'s layout"', () => {
+  for (const [name, text] of [['planning-initiative', PI], ['refining-epic', RE]]) {
+    assert.match(text, /the\s+existing\s+brief's\s+layout/, name);
+  }
 });

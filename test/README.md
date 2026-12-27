@@ -321,11 +321,7 @@ usage error. Dropped is allowed from any state. A move to the state a story is a
 unchanged, without a version bump, with one exception: `done` naming a different resolution than the
 story has re-resolves it, under the same rules (a completed story may become dropped; a dropped one is
 refused completed). A stale `--version` is a conflict (exit 1), checked before every refusal, as the
-planner does; the move reads, checks and writes the story under one state lock, so of two moves from
-one version that would each change the story only one succeeds (a successful move that answers the story
-unchanged does not bump its version; a stale `--version` is still a conflict). `REEVE_FAKE_BARRIER=<dir>` is for that test: each call marks
-`<dir>/<pid>.ready` after its first read of the state and waits for `<dir>/go`, so concurrent calls hold
-the same snapshot before any of them writes.
+planner does. Concurrent moves are the planner's own to test, not the fake's.
 
 `--external-ref` on a create or an edit, and `external_ref` in a plan, are checked as the planner's
 `check_item_ref` does: trimmed, 1 to 200 characters, key-shaped (`JPD-77`) and outside the `GRA-` key

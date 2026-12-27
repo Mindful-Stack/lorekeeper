@@ -936,35 +936,6 @@ test('story mv --resolution takes completed or dropped only; anything else, empt
     assert.match(r.stderr, new RegExp(`invalid value '${bad}' for '--resolution <RESOLUTION>'`), JSON.stringify(bad));
   }
 });
-test('story mv: two concurrent moves from one version, one wins and the other is a conflict', async () => {
-  const { spawn } = require('node:child_process');
-  const go = (log, args, barrier) => new Promise((resolve) => {
-    const c = spawn(fake, args, { env: { ...process.env, REEVE_FAKE_LOG: log, REEVE_FAKE_BARRIER: barrier } });
-    let out = '';
-    c.stdout.on('data', (d) => { out += d; });
-    c.on('close', (status) => resolve({ status, envelope: JSON.parse(out) }));
-  });
-  for (let i = 0; i < 5; i++) {
-    const log = freshLog();
-    const v = runIn(log, ['story', 'mv', 'GRA-43', 'in-progress', '--json']).envelope.value.version;
-    // REEVE_FAKE_BARRIER: each process stops after its first read of the state until the test opens the gate, so both
-    // hold the same snapshot of the story before either moves it.
-    const barrier = fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-barrier-'));
-    const both = Promise.all(['dropped', 'completed'].map((res) => go(log, ['story', 'mv', 'GRA-43', 'done', '--resolution', res, '--version', String(v), '--json'], barrier)));
-    for (let t = 0; fs.readdirSync(barrier).length < 2; t++) {
-      assert.ok(t < 400, 'both processes reach the barrier');
-      await new Promise((r) => setTimeout(r, 10));
-    }
-    fs.writeFileSync(path.join(barrier, 'go'), '');
-    const [a, b] = await both;
-    const wins = [a, b].filter((r) => r.status === 0);
-    assert.equal(wins.length, 1, `run ${i}: exactly one move wins, got ${JSON.stringify([a.envelope, b.envelope])}`);
-    const lost = [a, b].find((r) => r.status !== 0);
-    assert.deepEqual([lost.status, lost.envelope.code], [1, 'conflict'], `run ${i}`);
-    const shown = runIn(log, ['story', 'show', 'GRA-43', '--json']).envelope.value;
-    assert.deepEqual([shown.resolution, shown.version], [wins[0].envelope.value.resolution, wins[0].envelope.value.version], `run ${i}: the winner is what is stored`);
-  }
-});
 test('--external-ref is trimmed before it is compared: a padded repeat is a no-op, another reference is refused', () => {
   const log = freshLog();
   const padded = runIn(log, ['epic', 'edit', 'GRA-22', '--version', '1', '--external-ref', ' PRM-1 ', '--json']);

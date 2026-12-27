@@ -418,16 +418,6 @@ const AT_CLOSE = { goals: [{ goal_id: 1, completed: 2, in_flight: 0, todo: 0, in
 // The run's state, read once: items created or edited in this run, by key (a show or a list sees
 // the last write), and the creates by idempotency key.
 const state = withState((st) => st);
-// A test's barrier (REEVE_FAKE_BARRIER=<dir>): after the read above, mark this process ready and wait for <dir>/go, so
-// concurrent calls hold the same snapshot before any of them writes.
-if (process.env.REEVE_FAKE_BARRIER) {
-  const dir = process.env.REEVE_FAKE_BARRIER;
-  fs.writeFileSync(path.join(dir, `${process.pid}.ready`), '');
-  for (let t = 0; !fs.existsSync(path.join(dir, 'go')); t++) {
-    if (t > 2000) throw new Error('REEVE_FAKE_BARRIER: no go');
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
-  }
-}
 const itemsOf = () => state.items || {};
 // An item is found by its key, or by the external reference it was migrated from (`show PIB-30`).
 const find = (table, key) => itemsOf()[key] || table[key]
@@ -971,32 +961,22 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     .map((s) => ({ story: s, readiness: readinessOf(s) })).filter((x) => !f.ready || (x.readiness.ready && x.story.delivery === 'todo')))),
   'story create': () => { const external_ref = newRef('story'); ok(mint((id) => story(`GRA-${id}`, f.title, { kind: f.kind || 'story', epic: f.epic || null, criteria: (f.criterion || []).map((text) => ({ text, done: false })), description: f.description || '', labels: f.label || [], owner: f.owner || null, external_ref }), 'story')); },
   'story mv': () => {
-    const { key } = find(stories, p0);
+    const s = find(stories, p0);
     const active = (d) => ['in_progress', 'in_review', 'testing'].includes(d);
     const to = pos[1].replace('-', '_'); // the CLI argument is kebab, the stored delivery snake_case like the planner's
-    // Read, checked and written under one lock, so two moves from one version cannot both pass; the outcome is emitted
-    // after withState returns (ok() and error() exit the process, which would skip the save and leave the lock).
-    const r = withState((st) => {
-      const s = (st.items || {})[key] || stories[key];
-      // The planner checks the version first (handler/moves.rs: a conflict, exit 1), then the move rules.
-      if (f.version !== undefined && Number(f.version) !== s.version) return { code: 'conflict', message: `${s.key} is at version ${s.version}, not ${f.version}`, extra: { current: s.version } };
-      // A move to the story's current state is the planner's Moved::Unchanged: the story as it is, no version bump
-      // (done to done too, unless it names another resolution).
-      if (to === s.delivery && (to !== 'done' || !f.resolution || f.resolution === s.resolution)) return { value: s };
-      // Only REEVE_FAKE_BLOCKED refuses: seeded stories are often not ready (untriaged), and scenarios start them.
-      if (process.env.REEVE_FAKE_BLOCKED === s.key && active(to) && !active(s.delivery)) return { refused: { overridable: true, reasons: readinessOf(s).reasons } };
-      // items.rs: done needs a resolution (ResolutionRequired), and completed needs active work (kb/ADR-0002 R4,
-      // CompletedNeedsActiveOrigin). Delivery rules no override gets past, so `overridable: false`, as the CLI's `finish` writes it.
-      if (to === 'done' && !f.resolution) return { refused: { overridable: false, reasons: [{ reason: 'resolution_required' }] } };
-      if (to === 'done' && f.resolution === 'completed' && !active(s.delivery)) return { refused: { overridable: false, reasons: [{ reason: 'completed_needs_active_origin' }] } };
-      const owner = s.owner ?? (active(to) ? 'dan@example.com' : null); // the planner's rule; dan is auth status's email
-      const moved = { ...s, version: s.version + 1, delivery: to, resolution: to === 'done' ? f.resolution : null, owner };
-      (st.items ||= {})[key] = moved;
-      return { value: moved };
-    });
-    if (r.code) error(r.code, r.message, r.extra);
-    if (r.refused) emit({ outcome: 'refused', ...r.refused }, 2);
-    ok(r.value);
+    // The planner checks the version first (handler/moves.rs: a conflict, exit 1), then the move rules.
+    if (f.version !== undefined && Number(f.version) !== s.version) error('conflict', `${s.key} is at version ${s.version}, not ${f.version}`, { current: s.version });
+    // A move to the story's current state is the planner's Moved::Unchanged: the story as it is, no version bump
+    // (done to done too, unless it names another resolution).
+    if (to === s.delivery && (to !== 'done' || !f.resolution || f.resolution === s.resolution)) ok(s);
+    // Only REEVE_FAKE_BLOCKED refuses: seeded stories are often not ready (untriaged), and scenarios start them.
+    if (process.env.REEVE_FAKE_BLOCKED === s.key && active(to) && !active(s.delivery)) emit({ outcome: 'refused', overridable: true, reasons: readinessOf(s).reasons }, 2);
+    // items.rs: done needs a resolution (ResolutionRequired), and completed needs active work (kb/ADR-0002 R4,
+    // CompletedNeedsActiveOrigin). Delivery rules no override gets past, so `overridable: false`, as the CLI's `finish` writes it.
+    if (to === 'done' && !f.resolution) emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'resolution_required' }] }, 2);
+    if (to === 'done' && f.resolution === 'completed' && !active(s.delivery)) emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'completed_needs_active_origin' }] }, 2);
+    const owner = s.owner ?? (active(to) ? 'dan@example.com' : null); // the planner's rule; dan is auth status's email
+    ok(save({ ...s, version: s.version + 1, delivery: to, resolution: to === 'done' ? f.resolution : null, owner }));
   },
   // Stories with a like title, most alike first: text 8 to 200 characters (several words are one text), --limit 1 to 10 (default 5), open ones and done ones.
   'story similar': () => {

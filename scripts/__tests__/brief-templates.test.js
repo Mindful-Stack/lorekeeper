@@ -57,13 +57,6 @@ test('REEVE_FAKE_TEMPLATES=1 seeds the templates with no REEVE_FAKE_LOG too', ()
   const r = call(['template', 'ls', '--level', 'epic'], { REEVE_FAKE_TEMPLATES: '1', REEVE_FAKE_LOG: null });
   assert.deepEqual(r.envelope.value.map((t) => [t.name, t.is_default]), [['Outline', true]]);
 });
-test('REEVE_FAKE_OLD_CLI=1: a CLI older than 0.9.0 answers `template` with a usage error, exit 1, no envelope', () => {
-  const r = call(['template', 'ls', '--level', 'initiative'], { REEVE_FAKE_OLD_CLI: '1' });
-  assert.deepEqual([r.status, r.stdout], [1, '']);
-  assert.match(r.stderr, /unrecognized subcommand 'template'/);
-  assert.equal(r.log, 'template ls --level initiative --json\n', 'the attempt is logged: a scenario counts them');
-  assert.equal(call(['initiative', 'show', 'GRA-12'], { REEVE_FAKE_OLD_CLI: '1' }).status, 0, 'only `template` is missing');
-});
 test('an initiative or epic create/edit with --brief-file logs the brief as a second line, `brief-content <cmd> <JSON text>`', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-bt-'));
   const file = path.join(dir, 'b.md');
@@ -97,8 +90,6 @@ test('both skills keep the discovery questions beside a template, append what it
     assert.match(text, /append what the\s+template \(or the written brief\) has no heading for/, `${name}: step 4`);
     assert.match(text, /known\s+facts, under whichever heading holds them/, `${name}: triage`);
     assert.match(text, /only\s+when there is such content and no heading/, `${name}: one wording for the appended headings`);
-    assert.match(text, /usage\s+error/, `${name}: a CLI older than 0.9.0`);
-    assert.match(text, /never\s+retry\s+or\s+change\s+that\s+command/, `${name}: never fix the command`);
     assert.match(text, /placeholder text is\s+never quoted as context/, `${name}: context briefs`);
     assert.match(text, /template the existing brief matched/, `${name}: a non-default match keeps its layout`);
   }
@@ -119,10 +110,10 @@ test('each skill pins the discovery questions', () => {
   assert.match(PI, /what is known, what of it is a decision already taken, and what is open/);
   assert.match(RE, /what is known, what of it is a decision already taken, and what is unknown/);
 });
-test('the reference no longer says no skill reads the templates, and covers the old CLI', () => {
+test('the reference no longer says no skill reads the templates, and has one rule for a command the CLI does not know', () => {
   assert.doesNotMatch(REF, /No skill reads them yet/);
-  assert.match(REF, /usage error from a CLI older than 0\.9\.0/);
-  assert.match(REF, /\(\*Updating the CLI\*\)/);
+  assert.doesNotMatch(REF, /CLI older than 0\.9\.0/);
+  assert.match(REF, /unrecognised subcommand\s+or flag, or an `unknown variant` error[^]*run `reeve update --json`[^]*and stop the step/);
   assert.match(REF, /template the item's existing brief matched|template the existing brief matched/);
 });
 test('"brief template" means the planner\'s template only: Lorekeeper\'s layout reference is brief-layout.md', () => {

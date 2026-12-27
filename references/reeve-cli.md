@@ -78,21 +78,6 @@ unfinished promises (`earlier_unfinished` in `sprint show` and on `sprint ls`'s 
 promises on `sprint ls` need `reeve-planner` 0.10.0 or later, against a server that sends them: an older CLI drops
 `earlier_unfinished`; against an older planner it is empty and `sprint ls`'s active sprint lists no promises (read them
 from `sprint show`).
-Closing an epic (`epic close`, `epic reopen`, `epic ls --all` and `closed` on an epic: see *Closing an epic*) needs a
-CLI built with reeve#120 or later (still `reeve-planner` 0.10.0) and a planner running it. An older CLI answers
-`epic close` and `epic reopen` with a usage error (an unrecognized subcommand) and drops `closed` from every epic it
-prints: an epic answer without `closed` comes from such a CLI, and the epic's status is then unknown. Establish it
-with `reeve epic ls --json`, which lists open epics only from a planner that closes epics (and every epic from one that
-cannot): the epic is open only when that list holds its key. When it is not listed, or the list fails, treat it as
-closed: do not refine it, reuse it or write to it, and tell the user to update the CLI. It answers `epic ls … --all` with a usage error (an unexpected argument): run the same read again
-without `--all`, say that closed epics cannot be shown until the CLI is updated (*Updating the CLI*), and go on with
-the open ones. It also cannot read the planner's `epic_closed` or `epic_has_open_stories` refusals: a story create, a
-story edit or an apply that a closed epic refuses answers
-`{"outcome":"error","code":"internal","message":"unknown variant `epic_closed`, expected one of …"}`, exit 1. Then
-the epic may be closed: write nothing more to it, and tell the user to update the CLI. An older planner has no
-`closed` field (this CLI then prints `closed` null on every epic), lists every epic whatever `--all` says, and answers
-`epic close` and `epic reopen` with a `not_found` error (exit 1) for an epic that `epic show` just read: say that the
-planner cannot close epics yet, and go on.
 
 ## Updating the CLI
 
@@ -184,8 +169,7 @@ version to re-read from, so read it instead of parsing the message; `-1` means t
 a concurrent update, so re-read the item for its version) — re-read the item, fold what changed into
 your text (a teammate's edit is kept, never overwritten), show it, and retry once with the new
 `version`, except where a skill says a conflict is reported, not retried. When the item re-read is an epic, judge
-it as *Closing an epic* says before the retry: a closed epic (or one whose status cannot be established) is not
-retried, and a skill that stops on a closed epic stops there. Exit status stays 1. `code: rate_limited` (the planner answered HTTP 429; the envelope carries
+it as *Closing an epic* says before the retry: a closed epic is not retried, and a skill that stops on a closed epic stops there. Exit status stays 1. `code: rate_limited` (the planner answered HTTP 429; the envelope carries
 `retry_after_secs` when the server sent a Retry-After, and text output says to retry after N
 seconds) — wait that many seconds (a few seconds when none is given), then run the SAME command
 again, with the SAME `--idempotency-key` for a create: a create retried with its key answers the
@@ -196,10 +180,9 @@ stop the run or send the user to `reeve auth login` (*Brief templates*). A usage
 `-`) prints the CLI's usage text on stderr and no envelope (stdout is empty), exit 1: fix the
 command, never retry it as it was.
 
-From reeve#120 on, the CLI reads a refusal or readiness reason newer than itself as `unknown`
-(`{"reason":"unknown"}` with `--json`; "a reason this CLI does not know; update the CLI (`reeve update`)" in text):
-show those words, tell the user to update the CLI (*Updating the CLI*), and stop that step. An older CLI fails on
-such a reason instead, with an `internal` error naming the "unknown variant" (see the version notes at the top).
+The CLI reads a refusal or readiness reason newer than itself as `unknown` (`{"reason":"unknown"}` with `--json`;
+"a reason this CLI does not know; update the CLI (`reeve update`)" in text): show those words, update the CLI
+(*Updating the CLI*), and stop that step.
 
 ## Confirmation
 
@@ -303,8 +286,7 @@ its title would use (several words are searched as one phrase, case-insensitive)
 epics and stories whose title, brief or description, or external reference contains them. A hit
 that covers what you were about to create is reused (say which key); show the hits you judged
 not to cover it. Run one or two searches, never one per word. A hit carries no `closed`: read an epic
-hit with `reeve epic show <KEY> --json` before reusing it, and never reuse a closed one, nor one whose
-answer has no `closed` and that `reeve epic ls --json` does not list (see *Closing an epic*).
+hit with `reeve epic show <KEY> --json` before reusing it, and never reuse a closed one (see *Closing an epic*).
 
 `--item` names an initiative, an epic or a story by its key (a key says what it is); a decision,
 being numbered rather than keyed, takes `--decision <id>`. `--story <KEY>` is an older alias of
@@ -407,29 +389,23 @@ decides* in each skill), with the resolution the user gave, and confirms first (
   the story it made, and an edit under a stale `--version` is a `conflict` first. Place the work in an open epic from
   `epic ls`, or ask the user whether to reopen the closed one.
 - **Plans.** `reeve apply` refuses a plan in which a story names an epic that is closed: `epic_closed` (exit 2),
-  after the plan's `validation` check. Usually nothing is written, but an epic that closes while the plan is being
-  written refuses its story mid-plan, after earlier items were written, and the envelope does not tell the two
-  apart. So report the plan as possibly partly written, keep its id, ask the user for an open epic for that story
-  (or whether to reopen the closed one), correct the plan, and apply it again under the same id: what is there is
-  answered `created` false. A story an earlier apply of the same plan id already made is skipped, so a retry
-  resumes (*Plans*).
+  after the plan's `validation` check. Ask the user for an open epic for that story (or whether to reopen the closed
+  one), correct the plan, and apply it again under the same id: what is there is answered `created` false (*Plans*).
 - **Reading closed epics.** `epic ls` lists open epics only, and so does the planner's MCP `list_epics`;
   `epic ls --all` lists closed ones too, each with `closed` set. A closed epic is never a place to put work: list one
   only as context, worded as *Wording the planner's answers* says. `closed.by` is the closer's email address; once
   that person is erased (kb/ADR-0019) it holds a placeholder such as `erased-1@erased.invalid`, never null: show it
-  as given, and never name or contact anyone from it. An epic answer without `closed` (an older CLI) is
-  open only when `reeve epic ls --json` lists it (see the version notes at the top). The guard holds on every read of
+  as given, and never name or contact anyone from it. The guard holds on every read of
   the epic, the re-read after a `conflict` included: an epic that closed since the first read stops the work there.
 
-Neither refusal can be overridden (`overridable` is false): never retry with `--override`. An older CLI cannot read
-either one (see the version notes at the top).
+Neither refusal can be overridden (`overridable` is false): never retry with `--override`.
 
 **Refusals** (exit 2), worded as:
 
 | `reason` | Words |
 |---|---|
 | `epic_has_open_stories` (with `stories`) | the epic has open stories: <stories>; finish or drop them, or merge with --resolution merged --into <EPIC> --move-stories |
-| `epic_closed` (with `epic`) | epic <epic> is closed; reopen it first. From `reeve apply`: a plan story names a closed epic; the plan may be partly written, so it is applied again under the same id once corrected |
+| `epic_closed` (with `epic`) | epic <epic> is closed; reopen it first. From `reeve apply`: a plan story names a closed epic; it is applied again under the same id once corrected |
 
 ## Other flags
 
@@ -547,14 +523,10 @@ the path reads standard input. The CLI also reads YAML; the skills write JSON.
   apply wrote nothing. Show every problem; fix what is the plan's own mistake (a name, a reference,
   a field) and apply again under the same id, at most once; content the user gave (a title, a
   horizon, a decider, a web link's title or URL) is the user's to correct, never yours. After that
-  check, a story that names a closed epic (an existing one, or one an earlier apply of the plan made
-  under a plan name) is refused `epic_closed` (exit 2), so a plan with `validation` problems gets
-  those first. That check runs before any write, but an epic that closes while the plan is being
-  written refuses its story mid-plan, after the items before it, and the refusal looks the same. So
-  an `epic_closed` from apply may have written part of the plan: say so, keep the plan's id, ask the
-  user for an open epic for that story (or whether to reopen the closed one), correct the plan and
-  apply it again under the same id, as below (*Closing an epic*). A story an earlier apply of the
-  same plan id already made is skipped, not checked, so a retry resumes after its epic has closed.
+  check, and before any write, a story that names a closed epic (an existing one, or one an earlier
+  apply of the plan made under a plan name) is refused `epic_closed` (exit 2), so a plan with
+  `validation` problems gets those first (*Closing an epic*). A story an earlier apply of the same
+  plan id already made is skipped, not checked, so a retry resumes after its epic has closed.
 - **Written piece by piece.** After the check each write commits on its own (the items, the
   decisions, the blockers, then each item link and each web link): a plan is not one transaction.
   A `validation` error that places each problem in the plan (`web link "Board" on "GRA-20": …`) is

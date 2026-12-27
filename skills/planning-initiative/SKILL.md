@@ -50,9 +50,7 @@ argument.
    `value.target_month` and `value.version`), `reeve initiative findings <KEY> --json`,
    `reeve decision ls --initiative <KEY> --json` (every decision on the initiative, on its epics and
    on their stories, each with `on` and `on_type`) and `reeve epic ls --initiative <KEY> --all --json`,
-   closed epics included. A usage error that names `--all` comes from an older CLI: run the same read
-   without `--all`, say that closed epics cannot be shown until the CLI is updated (the reference's
-   *Updating the CLI*), and go on with the open ones. An epic with `closed` set is context, worded as
+   closed epics included. An epic with `closed` set is context, worded as
    the reference's *Wording the planner's answers* says, and never reused or given work (see *Closed
    epics* below). Quote the
    findings to the user in the reference's *Findings* words (or "Findings: none"); they are
@@ -132,8 +130,7 @@ argument.
    elsewhere, even under another initiative, may already cover it; say which key and reuse it
    rather than duplicate it. Read an epic hit with `reeve epic show <KEY> --json` before reusing it,
    as the reference's *Search before creating* says; a closed one is handled as *Closed epics* below
-   says, never reused, and one whose answer has no `closed` (an older CLI) is reused only when
-   `reeve epic ls --json` lists it. Show them, and write the ones confirmed as rule 1 says (epics and
+   says, never reused. Show them, and write the ones confirmed as rule 1 says (epics and
    briefs the request names are confirmed by it). Two or more go into ONE plan, as the
    reference's *Plans* section says: plan epics
    `{"name": "<name>", "title": "<title>", "initiative": "<KEY>", "brief": "<md>"}`, written as
@@ -141,17 +138,16 @@ argument.
    then `reeve apply <plan file> --json` once; read each epic's key from `value.items[]` by its
    name. A single epic is its single create, its brief written to a file first:
    `reeve epic create --initiative <KEY> --title <title> --brief-file <brief file> --idempotency-key planning-initiative:<KEY>:<run_id>:<n> --json`.
-   Only the plan's own check wrote nothing: a `validation` error that places each problem in the
-   plan. Show every problem it lists and apply again only as the reference says. Any other
-   failure, `epic_closed` and a later `validation` error included, may follow a partial write:
+   Only the plan's own checks wrote nothing: a `validation` error that places each problem in the
+   plan, or `epic_closed` (*Closing an epic* in the reference). Show every problem it lists and apply again only as the reference says. Any other
+   failure, a later `validation` error included, may follow a partial write:
    report the plan as possibly partly written, keep its id, and correct it and apply it again
    under that id as the reference's *Plans* says.
 8. **Discovery mark.** Ask whether discovery is complete, or take the answer the request gave;
    only on yes run `reeve initiative discovery <KEY> --complete --version <latest version> --json`.
    No answer in a session that cannot ask leaves discovery open (not a stop: nothing is written).
 9. **Re-read.** After the last write, run `reeve decision ls --initiative <KEY> --json` and
-   `reeve epic ls --initiative <KEY> --all --json` again (without `--all` on an older CLI, as in
-   step 1), closed epics shown as context as in step 1. The report states what these return, not what
+   `reeve epic ls --initiative <KEY> --all --json` again, closed epics shown as context as in step 1. The report states what these return, not what
    you remember writing. If a re-read fails, say so and list the writes with their own responses,
    marked unverified.
 10. **Report.** Open with the step 0 sentence, then the plain lines `Run id: <run_id>` and the

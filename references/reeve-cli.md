@@ -180,10 +180,6 @@ stop the run or send the user to `reeve auth login` (*Brief templates*). A usage
 `-`) prints the CLI's usage text on stderr and no envelope (stdout is empty), exit 1: fix the
 command, never retry it as it was.
 
-The CLI reads a refusal or readiness reason newer than itself as `unknown` (`{"reason":"unknown"}` with `--json`;
-"a reason this CLI does not know; update the CLI (`reeve update`)" in text): show those words, update the CLI
-(*Updating the CLI*), and stop that step.
-
 ## Confirmation
 
 Show each write (the command and the text it carries) before running it.
@@ -389,8 +385,10 @@ decides* in each skill), with the resolution the user gave, and confirms first (
   the story it made, and an edit under a stale `--version` is a `conflict` first. Place the work in an open epic from
   `epic ls`, or ask the user whether to reopen the closed one.
 - **Plans.** `reeve apply` refuses a plan in which a story names an epic that is closed: `epic_closed` (exit 2),
-  after the plan's `validation` check. Ask the user for an open epic for that story (or whether to reopen the closed
-  one), correct the plan, and apply it again under the same id: what is there is answered `created` false (*Plans*).
+  after the plan's `validation` check and normally before any write. An epic closed while the plan ran can refuse its
+  story after earlier items were written. Either way, ask the user for an open epic for that story (or whether to
+  reopen the closed one), correct the plan, and apply it again under the same id: what is there is answered
+  `created` false (*Plans*).
 - **Reading closed epics.** `epic ls` lists open epics only, and so does the planner's MCP `list_epics`;
   `epic ls --all` lists closed ones too, each with `closed` set. A closed epic is never a place to put work: list one
   only as context, worded as *Wording the planner's answers* says. `closed.by` is the closer's email address; once
@@ -523,9 +521,11 @@ the path reads standard input. The CLI also reads YAML; the skills write JSON.
   apply wrote nothing. Show every problem; fix what is the plan's own mistake (a name, a reference,
   a field) and apply again under the same id, at most once; content the user gave (a title, a
   horizon, a decider, a web link's title or URL) is the user's to correct, never yours. After that
-  check, and before any write, a story that names a closed epic (an existing one, or one an earlier
-  apply of the plan made under a plan name) is refused `epic_closed` (exit 2), so a plan with
-  `validation` problems gets those first (*Closing an epic*). A story an earlier apply of the same
+  check, a story that names a closed epic (an existing one, or one an earlier apply of the plan made
+  under a plan name) is refused `epic_closed` (exit 2), so a plan with `validation` problems gets
+  those first. That refusal normally comes before any write, but an epic closed while the plan ran
+  can refuse its story after earlier items were written: apply the corrected plan again under the
+  same id (*Closing an epic*). A story an earlier apply of the same
   plan id already made is skipped, not checked, so a retry resumes after its epic has closed.
 - **Written piece by piece.** After the check each write commits on its own (the items, the
   decisions, the blockers, then each item link and each web link): a plan is not one transaction.
@@ -1011,7 +1011,6 @@ is never open, whatever its record; skills that list open decisions use this def
 | `decision_repo_not_configured` | decision: record in an unchecked repository — #<decision_id> <title> (the record is in a repository the planner does not check yet; it is checked once that repository is configured) |
 | `decision_not_accepted` | decision: record <status> — #<decision_id> <title>; with `superseded_by`: decision: record superseded by <superseded_by>, re-point — #<decision_id> <title> |
 | `blocked_by` | in a list: blocked by <story> (<delivery>); in full: blocked by <story>: todo, not yet started by anyone (todo, no `owner`) / blocked by <story>: todo, owned by <owner> / blocked by <story>: <delivery>, owned by <owner>; it unblocks when merged, or ask its owner / blocked by <story>: <delivery>, no owner; it unblocks when merged. <delivery> is written with a space (`in_review` → in review). Without `delivery` (an older planner): blocked by <story> |
-| `unknown` | a reason this CLI does not know; update the CLI (`reeve update`) |
 
 Any other `reason` is a delivery rule; show it verbatim. A story is "ready" when `readiness.ready`
 is true, else "blocked: " and its reasons in these words.

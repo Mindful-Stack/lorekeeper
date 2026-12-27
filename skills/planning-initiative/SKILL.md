@@ -138,9 +138,9 @@ argument.
    then `reeve apply <plan file> --json` once; read each epic's key from `value.items[]` by its
    name. A single epic is its single create, its brief written to a file first:
    `reeve epic create --initiative <KEY> --title <title> --brief-file <brief file> --idempotency-key planning-initiative:<KEY>:<run_id>:<n> --json`.
-   Only the plan's own checks wrote nothing: a `validation` error that places each problem in the
-   plan, or `epic_closed` (*Closing an epic* in the reference). Show every problem it lists and apply again only as the reference says. Any other
-   failure, a later `validation` error included, may follow a partial write:
+   Only the plan's own check wrote nothing: a `validation` error that places each problem in the
+   plan. Show every problem it lists and apply again only as the reference says. Any other
+   failure, `epic_closed` and a later `validation` error included, may follow a partial write:
    report the plan as possibly partly written, keep its id, and correct it and apply it again
    under that id as the reference's *Plans* says.
 8. **Discovery mark.** Ask whether discovery is complete, or take the answer the request gave;

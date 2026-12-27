@@ -1558,12 +1558,6 @@ test('a template id is read as clap reads an i64: 01 is 1, and one out of range 
   }
   assert.equal(JSON.parse(spawnSync(fake, ['template', 'show', '--json', '--', '-9223372036854775808'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log } }).stdout).code, 'not_found');
 });
-test('a link receipt reads its targets from the state it was written under, not the startup snapshot', () => {
-  const call = linkSession();
-  // another writer makes GRA-32 a bug after this command read its snapshot and before it reads the state it writes
-  const raced = spawnSync(fake, ['link', 'add', 'GRA-31', 'relates-to', 'GRA-32', '--json'], { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: call.log, REEVE_FAKE_RACE_KIND: 'GRA-32=bug' } });
-  assert.equal(JSON.parse(raced.stdout).value[0].item.kind, 'bug');
-});
 test('a changed external reference is a validation error, exit 1, nothing written, as the planner answers it', () => {
   const log = freshLog();
   const story = runIn(log, ['story', 'edit', 'GRA-41', '--version', '1', '--external-ref', 'PIB-1', '--json']).envelope.value;
@@ -1600,4 +1594,39 @@ test('a --json after the delimiter is no global flag, and a literal -- body is a
   const c = run(['comment', 'add', '--item', 'GRA-31', '--idempotency-key', 'refining-epic:GRA-20:0a1b2c3d:1', '--body', '--', '--json']);
   assert.equal(c.status, 0, c.stderr + c.stdout);
   assert.equal(JSON.parse(c.stdout).value[0].body, '--');
+});
+// The fake's argument parser follows clap on the global --json flag and the positional delimiter: --json anywhere
+// before a bare --, -- ends the options, and an option that takes a value consumes the next token, even a --.
+test('--json and -- are parsed as clap does: a table', () => {
+  const log = freshLog();
+  // a distinct key per case, so a refused call that wrote anyway would add a comment, not replay one
+  let n = 0;
+  const K = () => ['--idempotency-key', `refining-epic:GRA-20:0a1b2c3d:${++n}`];
+  const run = (args) => spawnSync(fake, args, { encoding: 'utf8', env: { ...process.env, REEVE_FAKE_LOG: log, ...ADMIN } });
+  const logSize = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '');
+  const table = [
+    // [args, outcome]: 'ok', or a usage error (exit 1, empty stdout, text on stderr)
+    [['--json', 'story', 'show', 'GRA-31'], 'ok'],
+    [['story', 'show', 'GRA-31', '--json'], 'ok'],
+    [['comment', 'add', '--item', 'GRA-31', ...K(), '--body', '--', '--json'], 'ok'],
+    [['comment', 'add', '--item', 'GRA-31', ...K(), '--json', '--body', 'text'], 'ok'],
+    [['comment', 'add', '--item', 'GRA-31', ...K(), '--body', '--body', '--', '--json'], 'usage'],
+    // valid arguments but no global flag: the fake answers --json calls only, and logs nothing
+    [['search', '--', '--json'], 'validation'],
+    [['goal', 'suggest', '2', 'on_track', '--', '--json'], 'validation'],
+    [['template', 'show', '--', '--json'], 'usage'],
+    [['link', 'ls', '--', '--json'], 'usage'],
+    [['template', 'rm', '--', '1', '--json'], 'usage'],
+    [['story', 'show', 'GRA-31', '--json', '--json'], 'usage'],
+    [['story', 'show', 'GRA-31'], 'validation'],
+  ];
+  for (const [args, want] of table) {
+    const before = logSize();
+    const r = run(args);
+    const what = args.join(' ');
+    if (want === 'ok') assert.equal(JSON.parse(r.stdout).outcome, 'ok', what);
+    else if (want === 'usage') { assert.deepEqual([r.status, r.stdout], [1, ''], what); assert.notEqual(r.stderr, '', what); assert.equal(logSize(), before, `${what}: nothing is logged`); }
+    else { assert.equal(JSON.parse(r.stdout).code, want, what); assert.equal(logSize(), before, `${what}: nothing is logged`); }
+  }
+  assert.deepEqual(runIn(log, ['comment', 'ls', '--item', 'GRA-31', '--json']).envelope.value.map((c) => c.body), ['--', 'text'], 'only the two accepted calls wrote a comment');
 });

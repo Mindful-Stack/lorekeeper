@@ -100,32 +100,30 @@ The SessionStart hook's systemMessage names skills like `pattern-identifier`, `b
 
 The plugin's `name` (in `.claude-plugin/plugin.json`) is `lore`, so slash commands are `/lore:` (e.g. `/lore:prime`, `/lore:review`). In Claude Code the command namespace is **always** the plugin `name` — there is no separate prefix field — so the `/lore:` prefix comes from `name`, not from the `commands/` filenames (which are short: `prime.md`, `review.md`). The **Lorekeeper** name/brand lives on in the GitHub repo (`Mindful-Stack/lorekeeper`) and the marketplace description; only the invocation handle (`lore@witan`, `/lore:`) is short.
 
-## Version bumps are mandatory
+## Version bumps happen once per release
 
-Any PR that changes plugin contents — hooks, skills, agents, commands, scripts, manifests, even docs that ship inside the plugin — **must** bump the plugin's `version` field. The Claude Code updater compares manifest versions, not git SHAs: if the version doesn't move, `/plugin update lore@witan` short-circuits and every cached install keeps running the old code indefinitely.
+PRs leave the version alone. A **release PR** bumps it once, in all four manifests, when something worth shipping has merged. The version must still move for every release: the Claude Code updater compares manifest versions, not git SHAs, so if the version doesn't move, `/plugin update lore@witan` short-circuits and every cached install keeps running the old code indefinitely. A merged PR therefore reaches cached installs only at the next release.
 
-Follow [semantic versioning](https://semver.org/):
+Follow [semantic versioning](https://semver.org/), applied to everything merged since the last release (the largest change decides):
 
 - **PATCH** (`1.0.X`) — bug fixes, hook tweaks, doc-only changes inside the plugin, internal refactors. Anything backwards-compatible that users don't need to know about.
 - **MINOR** (`1.X.0`) — new commands, new skills, new agents, additive options. Backwards-compatible new functionality.
 - **MAJOR** (`X.0.0`) — breaking changes: renamed/removed commands, changed config or manifest schema, anything users will need to adjust for.
 
-The version field appears in four manifests — keep them in sync, in the same PR as the change:
+The version field appears in four manifests — the release PR keeps them in sync:
 
 - `.claude-plugin/plugin.json` → `version`
 - `.codex-plugin/plugin.json` → `version`
 - `package.json` → `version`
-- `Mindful-Stack/witan` marketplace listing → the lorekeeper entry's `version` *(lives in the witan repo — this is the one the updater actually compares against, so a bump here needs a companion PR there)*
-
-Don't defer the bump to a "release PR" later — by the time later comes, multiple changes are unreleased and cached installs are increasingly drifted. Bump in the same PR as the change, every time.
+- `Mindful-Stack/witan` marketplace listing → the lorekeeper entry's `version` *(lives in the witan repo — this is the one the updater actually compares against, so the release needs a companion PR there)*
 
 ## Releases
 
-- After a version bump merges, tag the merge commit `vX.Y.Z` and publish a GitHub release.
+- After a release PR merges, tag the merge commit `vX.Y.Z` and publish a GitHub release.
 - The release notes open with **Gate-relevant changes**: any change to `verdict`, `select --json`, `schemas/`, `scripts/adr/selection.js`, `scripts/adr/coverage.js` or `adr-lint check`, or "none".
 - Consumers pin a tag, never `main`.
 - A breaking change to the findings document adds a `schemas/adr-findings.v<N>.schema.json` file instead of editing v1.
-- The witan listing bump follows the rule above.
+- The witan listing bump is the release PR's companion (see above).
 
 ## Things to avoid
 

@@ -546,14 +546,14 @@ const resolveRef = (ref, level, st = state) => {
   if (level) return of(level).find((x) => x.key === ref) || of(level).find((x) => x.external_ref === ref);
   return known.find((x) => x.key === ref) || LEVELS.map((l) => of(l).find((x) => x.external_ref === ref)).find(Boolean);
 };
-const anyItem = (ref, st = state) => resolveRef(ref, null, st) || error('not_found', 'not found');
+const anyItem = (ref) => resolveRef(ref, null) || error('not_found', 'not found');
 const LINK_LABELS = { follows: ['follows', 'is followed by'], duplicates: ['duplicates', 'is duplicated by'], relates_to: ['relates to', 'relates to'] }; // read from `from`, read from `to`
 // In the planner's order (handler/item_links.rs item_link_dtos_in): by name (follows, duplicates, relates_to), `out`
 // before `in`, then the other item's key number, then its key text (two prefixes can hold the same number).
 const linksOf = (key, st = state) => (st.links || []).filter((l) => l.from === key || l.to === key)
   .map((l) => {
     const out = l.from === key || l.type === 'relates_to';
-    const other = anyItem(l.from === key ? l.to : l.from, st);
+    const other = anyItem(l.from === key ? l.to : l.from);
     return { type: l.type, direction: out ? 'out' : 'in', label: LINK_LABELS[l.type][out ? 0 : 1], item: { key: other.key, level: kindOf(other), kind: kindOf(other) === 'story' ? other.kind : null, title: other.title } };
   })
   .sort((a, b) => (Object.keys(LINK_LABELS).indexOf(a.type) - Object.keys(LINK_LABELS).indexOf(b.type)) || ((a.direction === 'in') - (b.direction === 'in'))
@@ -947,14 +947,7 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     }
     const o = anyItem(pos[2]);
     if (o.key === x.key) error('validation', SELF_LINK);
-    // Test hook REEVE_FAKE_RACE_KIND=<KEY>=<kind>: another writer changes that story's kind after this command read its
-    // startup snapshot and before it reads the state it writes, as a second process could.
-    ok(linksOf(x.key, withState((st) => {
-      const [rk, rv] = (process.env.REEVE_FAKE_RACE_KIND || '=').split('=');
-      if (rk) (st.items ||= {})[rk] = { ...resolveRef(rk, null, st), kind: rv };
-      addLink(st, x.key, LINK_NAMES[pos[1]], o.key);
-      return st;
-    })));
+    ok(linksOf(x.key, withState((st) => { addLink(st, x.key, LINK_NAMES[pos[1]], o.key); return st; })));
   },
   // DELETE: the item link named as it was added (the reverse order names another item link), or the web link with
   // that URL in either spelling; removing what is not there changes nothing, and an item link from an item to itself

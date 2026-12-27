@@ -230,7 +230,8 @@ T1. **Read.** `reeve story ls --untriaged --json`: keep each `story.version`, `.
     are outside this pass (no row, and never canonical in T2).
 T2. **Propose** one row per item:
     - **Duplicate.** `reeve story similar '<its title>' --json`, as step 7 says (a failed call is
-      said and the item goes on without the check). A hit other than the item itself that is the
+      said and the item goes on without the check; a usage error or an `unknown variant` is not a
+      failed call: the reference's *A command the CLI does not know* applies, and triage stops). A hit other than the item itself that is the
       same work and not done is a twin; a done hit never is (name it in the row's reason, as step 7
       says). Of each group, the canonical item `<DUP>` is the open twin outside the queue (the
       lowest key number when there are several), else the lowest key number among the group's

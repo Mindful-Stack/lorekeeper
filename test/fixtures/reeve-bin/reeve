@@ -443,31 +443,20 @@ const refOf = (item) => {
 };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
 const [p0] = pos;
-// The version is compared and the write made under one state lock, so two calls that read the same version cannot both
-// win; the answer is emitted after the lock is released (emit exits).
 const tick = (done) => {
-  const s0 = storyNamed(p0);
-  const at = pos.slice(1).map(Number);
-  const outcome = withState((state) => {
-    const s = (state.items || {})[s0.key] || s0;
-    // An explicit --version is judged first (reeve#118): one that is not the story's is a conflict whatever the positions.
-    const want = f.version === undefined ? s.version : Number(f.version);
-    if (want !== s.version) return { err: ['conflict', 'the story changed since it was read', { current: s.version }] };
-    if (!s.criteria.length) return { err: ['validation', `${s.key} has no criteria`] };
-    const seen = new Set();
-    for (const n of at) {
-      if (n > s.criteria.length) return { err: ['validation', `criterion ${n} does not exist; ${s.key} has criteria 1 to ${s.criteria.length}`] };
-      if (seen.has(n)) return { err: ['validation', `criterion ${n} is named twice`] };
-      seen.add(n);
-    }
-    // Ticks that change nothing send no write: the answer is the story as it stands, its version unchanged.
-    if (s.criteria.every((c, i) => !seen.has(i + 1) || c.done === done)) return { value: s };
-    const next = { ...s, version: s.version + 1, criteria: s.criteria.map((c, i) => (seen.has(i + 1) ? { ...c, done } : c)) };
-    (state.items ||= {})[next.key] = next;
-    return { value: next };
-  });
-  if (outcome.err) error(...outcome.err);
-  ok(outcome.value);
+  const s = storyNamed(p0);
+  // An explicit --version is judged first (reeve#118): one that is not the story's is a conflict whatever the positions.
+  if (f.version !== undefined && Number(f.version) !== s.version) error('conflict', 'the story changed since it was read', { current: s.version });
+  if (!s.criteria.length) error('validation', `${s.key} has no criteria`);
+  const seen = new Set();
+  for (const n of pos.slice(1).map(Number)) {
+    if (n > s.criteria.length) error('validation', `criterion ${n} does not exist; ${s.key} has criteria 1 to ${s.criteria.length}`);
+    if (seen.has(n)) error('validation', `criterion ${n} is named twice`);
+    seen.add(n);
+  }
+  // Ticks that change nothing send no write: the answer is the story as it stands, its version unchanged.
+  if (s.criteria.every((c, i) => !seen.has(i + 1) || c.done === done)) ok(s);
+  ok(save({ ...s, version: s.version + 1, criteria: s.criteria.map((c, i) => (seen.has(i + 1) ? { ...c, done } : c)) }));
 };
 // The one screenshot (AttachmentDto), on GRA-31.
 const SHOT_ID = '0193a6a2-7b1c-7d2e-9f00-000000000031';

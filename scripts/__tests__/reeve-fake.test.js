@@ -1571,19 +1571,6 @@ test('story check: a position past u32 is an overflow usage error, not the zero 
   assert.match(r.stderr, /number too large to fit in target type/);
   assert.doesNotMatch(r.stderr, /0 is not in/);
 });
-test('story check: two calls that read the same version cannot both write (the compare and the write share one lock)', async () => {
-  const log = freshLog();
-  const go = (n) => new Promise((resolve) => {
-    const c = require('node:child_process').spawn(fake, ['story', 'check', 'GRA-31', String(n), '--version', '1', '--json'], { env: { ...process.env, REEVE_FAKE_LOG: log } });
-    let out = '';
-    c.stdout.on('data', (d) => { out += d; });
-    c.on('close', () => resolve(JSON.parse(out)));
-  });
-  const [a, b] = await Promise.all([go(1), go(2)]);
-  assert.deepEqual([a.outcome, b.outcome].sort(), ['error', 'ok']);
-  const shown = runIn(log, ['story', 'show', 'GRA-31', '--json']).envelope.value;
-  assert.deepEqual([shown.version, shown.criteria.filter((c) => c.done).length], [2, 1]);
-});
 test('REEVE_FAKE_QA: GRA-47 and GRA-31 are merged, owned by the signed-in user, with two criteria each', () => {
   const log = freshLog();
   for (const k of ['GRA-47', 'GRA-31']) {

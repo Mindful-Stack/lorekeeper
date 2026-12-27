@@ -145,7 +145,7 @@
       "types": { "value.version": "number" }
     },
     {
-      "row": "`reeve story check <KEY> <N> … [--version <n>] --json`",
+      "row": "`reeve story check <KEY> <N> … --version <n> --json`",
       "bind": "ticked",
       "argv": ["story", "check", "{{story.key}}", "1", "2", "--version", "{{story.version}}", "--json"],
       "reads": ["value.key", "value.criteria[].text", "value.criteria[].done", "value.version"],
@@ -167,7 +167,7 @@
       ]
     },
     {
-      "row": "`reeve story uncheck <KEY> <N> … [--version <n>] --json`",
+      "row": "`reeve story uncheck <KEY> <N> … --version <n> --json`",
       "bind": "unticked",
       "argv": ["story", "uncheck", "{{story.key}}", "2", "--version", "{{ticked.version}}", "--json"],
       "reads": ["value.key", "value.criteria[].text", "value.criteria[].done", "value.version"],

@@ -113,7 +113,8 @@ test('each skill pins the discovery questions', () => {
 test('the reference no longer says no skill reads the templates, and has one rule for a command the CLI does not know', () => {
   assert.doesNotMatch(REF, /No skill reads them yet/);
   assert.doesNotMatch(REF, /CLI older than 0\.9\.0/);
-  assert.match(REF, /unrecognised subcommand\s+or flag, or an `unknown variant` error[^]*run `reeve update --json`[^]*and stop the step/);
+  assert.match(REF, /unrecognised\s+subcommand or flag that this reference documents, or an `unknown variant` error[^]*comes before fixing the command[^]*run `reeve update --json`[^]*and stop the\s+step/);
+  assert.doesNotMatch(REF, /kb\/ADR-0033/);
   assert.match(REF, /template the item's existing brief matched|template the existing brief matched/);
 });
 test('"brief template" means the planner\'s template only: Lorekeeper\'s layout reference is brief-layout.md', () => {

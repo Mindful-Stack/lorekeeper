@@ -69,7 +69,7 @@ single-quoted argument on one line, as the reference's Arguments section says.
    every level, as *Brief templates* in the reference says. Use the epic ones for this epic, the
    initiative ones for step 7's new initiatives, and compare each brief against the templates of
    its own level only. At a level, the one with `is_default` true is the **default template**.
-   There is **no default** when that level's list is empty or has none marked, or when the read fails. Say a failed read once; the run goes on with
+   There is **no default** when that level's list is empty or has none marked, or when the read fails. Say a failed read once (a usage error or an `unknown variant` is not a failed read: the reference's *A command the CLI does not know* applies, and the run stops); the run goes on with
    Lorekeeper's own layout. A `value.brief` that is exactly the text of one of the epic templates
    (compared trimmed) is **not yet written**: say so ("The brief is the epic brief template <name>
    with nothing filled in: not yet written"), start step 4 from an empty brief laid out by that

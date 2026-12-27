@@ -327,10 +327,11 @@ request's status on its own (kb/ADR-0002 R4).
 | That pull request merges into the default branch | `reeve story mv <KEY> testing --version <n> --json`, for each key in its `## Stories` |
 | Its acceptance criteria are verified on the merged code | every current criterion passed: `reeve story check <KEY> <N> … --version <n> --json` for those not yet ticked, then `reeve story mv <KEY> done --resolution completed --version <n> --json`; any failed: `reeve story uncheck <KEY> <N> … --version <n> --json`, then `reeve story mv <KEY> in-progress --version <n> --json` (*Verifying criteria* below) |
 
-**Verifying criteria.** Tick what passed with the `story context` read's `value.story.version`, then move with the
-`.version` the tick answered (the context's when nothing needed ticking). `<N>` is a criterion's index in
-`value.story.criteria[]` plus one. Move to done only when every criterion has passed; untick one that failed the same
-way and move back to in-progress; while some are not yet tested, leave the story where it is and say which remain.
+**Verifying criteria.** `<N>` is a criterion's index in `value.story.criteria[]` plus one. Each write (a check, an
+uncheck, the move) passes the `.version` the previous successful write answered, starting from the `story context`
+read's `value.story.version`. Tick what passed. Then, if any criterion failed, untick the failed ones and move back to
+in-progress; else, if every criterion has passed, move to done; else (none failed, some not yet tested) leave the story
+where it is and say which remain. On a `conflict`, read `story context` again and verify again against what it shows.
 
 Use the planner only when the detector (*Detection*) printed `present` and `signed_in`; its `email`
 is the signed-in user. Without them, make no moves and say nothing about them (kb/ADR-0005 R1).
@@ -365,7 +366,7 @@ unowned dependent without a mover, so it can read blocked while its blocker's ow
 it: the move is the test, not a readiness check beforehand. Assigning a run of stories to one owner
 when it is refined, when the user names that owner, keeps them visible as ready to that owner.
 
-**Version conflict** (`code: conflict`): read the story again and retry once.
+**Version conflict** (`code: conflict`): read the story again and retry once (for verified criteria, verify again: *Verifying criteria*).
 
 ### A pull request's `## Stories`
 

@@ -494,14 +494,15 @@ const save = (item) => withState((state) => { (state.items ||= {})[item.key] = i
 // own keys (a key is one word, so the space keeps the two apart); any other create under its key.
 const createKey = (level) => (level ? `${level} ${f['idempotency-key']}` : f['idempotency-key']);
 // A create answers with the item built for a fresh id; the same key again (at the same level, for an item) replays
-// the first answer.
+// it, answered as it is now (the planner reads the item again), not as it was made.
 const mint = (build, level) => withState((state) => {
   const key = createKey(level);
   if (!(key in state.creates)) {
     state.creates[key] = build(state.next++);
     if (state.creates[key].key) (state.items ||= {})[state.creates[key].key] = state.creates[key];
   }
-  return state.creates[key];
+  const v = state.creates[key];
+  return (v.key && (state.items || {})[v.key]) || v;
 });
 // A decision as last linked in this run, else as seeded or created.
 const allDecisions = () => [decision7, decision8, ...createdDecisions()].map((d) => (state.decisions || {})[d.id] || d);

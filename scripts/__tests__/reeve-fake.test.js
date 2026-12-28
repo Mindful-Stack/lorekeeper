@@ -1654,3 +1654,15 @@ test('story ls --epic takes the epic by its external reference, as the planner r
   assert.ok(runIn(log, ['story', 'ls', '--epic', 'PRM-1', '--json']).envelope.value.some((x) => x.story.key === made.key));
   assert.deepEqual(runIn(log, ['story', 'ls', '--epic', 'NOPE-1', '--json']).envelope.value, []);
 });
+test('a create replayed by its idempotency key answers the item as it is now, closed or done since', () => {
+  const log = freshLog();
+  const storyArgs = ['story', 'create', '--epic', 'GRA-21', '--title', 'Profile photo', '--kind', 'story', '--idempotency-key', KEY, '--json'];
+  const made = runIn(log, storyArgs).envelope.value;
+  runIn(log, ['story', 'mv', made.key, 'done', '--resolution', 'dropped', '--json']);
+  assert.deepEqual(['delivery', 'resolution'].map((k) => runIn(log, storyArgs).envelope.value[k]), ['done', 'dropped']);
+  const epicArgs = ['epic', 'create', '--initiative', 'GRA-12', '--title', 'Later epic', '--brief', 'b', '--idempotency-key', 'planning-initiative:GRA-12:0a1b2c3d:7', '--json'];
+  const e = runIn(log, epicArgs).envelope.value;
+  runIn(log, ['epic', 'close', e.key, '--resolution', 'dropped', '--json']);
+  const again = runIn(log, epicArgs).envelope.value;
+  assert.deepEqual([again.key, again.closed && again.closed.resolution, again.version], [e.key, 'dropped', e.version + 1]);
+});

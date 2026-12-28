@@ -236,6 +236,7 @@ function coverageProblems(rows, fixture) {
   (fixture.refusals || []).forEach((x, i) => {
     if (!Array.isArray(x.argv) || x.argv[x.argv.length - 1] !== '--json') problems.push(`refusal ${i + 1} must end with --json`);
     if (typeof x.reason !== 'string' || !x.reason) problems.push(`refusal ${i + 1} needs the reason it expects`);
+    if (x.with && 'reason' in x.with) problems.push(`refusal ${i + 1}: \`with\` must not set reason (the case's \`reason\` names it)`);
   });
   return problems;
 }
@@ -521,7 +522,7 @@ function runSmoke({ fixture, real, fake, scope, fakeScope = {}, expect = true, o
     const carries = (res, side) => {
       const p = refusalProblems(x.reason, res, side === 'fake' ? FIX_FAKE : '');
       if (p.length || !x.with) return p;
-      try { return checkProblems(envelopeOf(res.stdout), [{ at: 'reasons[]', some: { reason: x.reason, ...x.with } }], scopes[side]).map((m) => (side === 'fake' ? `${m}; ${FIX_FAKE}` : m)); } catch (e) { return [e.message]; }
+      try { return checkProblems(envelopeOf(res.stdout), [{ at: 'reasons[]', some: { ...x.with, reason: x.reason } }], scopes[side]).map((m) => (side === 'fake' ? `${m}; ${FIX_FAKE}` : m)); } catch (e) { return [e.message]; }
     };
     problems.push(...carries(r, 'real').map((p) => `real: ${p}`));
     problems.push(...carries(f, 'fake').map((p) => `fake: ${p}`));

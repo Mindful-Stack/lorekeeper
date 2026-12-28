@@ -197,6 +197,10 @@ test('coverageProblems: a refusal case ends with --json and names its reason', (
   const fixture = { seed: [], entries: [], refusals: [{ argv: ['story', 'promise', 'GRA-1', '--clear'], reason: 'interactive_only' }, { argv: ['epic', 'promise', 'GRA-2', '--clear', '--json'] }] };
   assert.deepEqual(s.coverageProblems([], fixture), ['refusal 1 must end with --json', 'refusal 2 needs the reason it expects']);
 });
+test('coverageProblems: a refusal case\'s `with` names fields of its reason, never the reason itself', () => {
+  const fixture = { seed: [], entries: [], refusals: [{ argv: ['epic', 'close', 'E-1', '--json'], reason: 'epic_closed', with: { reason: 'epic_has_open_stories', epic: 'E-1' } }] };
+  assert.deepEqual(s.coverageProblems([], fixture), ['refusal 1: `with` must not set reason (the case\'s `reason` names it)']);
+});
 
 test('checkProblems: some, none and all on the elements of an array, their values bound from the scope', () => {
   const env = { outcome: 'ok', value: [{ type: 'relates_to', item: { key: 'SKS-2' } }, { type: 'follows', item: { key: 'SKS-3' } }] };

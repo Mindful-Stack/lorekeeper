@@ -276,6 +276,12 @@ test('a horizon the planner does not have is a validation error', () => {
   assert.deepEqual([r.status, r.envelope.code], [1, 'validation']);
   assert.equal(run(['initiative', 'create', '--title', 'Billing', '--horizon', "Won't do", '--idempotency-key', KEY, '--json']).status, 0);
 });
+test('a create replayed by its idempotency key answers the item made, its horizon not judged again', () => {
+  const log = freshLog();
+  const made = runIn(log, ['initiative', 'create', '--title', 'Billing', '--horizon', 'Now', '--idempotency-key', KEY, '--json']).envelope.value;
+  const replay = runIn(log, ['initiative', 'create', '--title', 'Billing', '--horizon', 'Bogus', '--idempotency-key', KEY, '--json']);
+  assert.deepEqual([replay.status, replay.envelope.value.key], [0, made.key]);
+});
 test('decision link persists: show, ls --on, story context and readiness see the link, also when the check could not run', () => {
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reeve-fake-')), 'log');
   const call = (args, env = {}) => {
@@ -887,6 +893,8 @@ test('story mv done --resolution completed is refused from a state without activ
   runIn(log, ['story', 'mv', 'GRA-43', 'in-progress', '--json']);
   const done = runIn(log, ['story', 'mv', 'GRA-43', 'done', '--resolution', 'completed', '--json']);
   assert.deepEqual([done.status, done.envelope.value.resolution], [0, 'completed'], 'from active work');
+  const repeat = runIn(log, ['story', 'mv', 'GRA-43', 'done', '--resolution', 'completed', '--json']);
+  assert.deepEqual([repeat.status, repeat.envelope.value.resolution, repeat.envelope.value.version], [0, 'completed', done.envelope.value.version], 'completed again changes nothing');
   const redrop = runIn(log, ['story', 'mv', 'GRA-43', 'done', '--resolution', 'dropped', '--json']);
   assert.deepEqual([redrop.status, redrop.envelope.value.resolution], [0, 'dropped'], 'a completed story may be re-resolved as dropped');
 });

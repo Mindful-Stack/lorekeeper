@@ -1545,6 +1545,12 @@ test('story check: a malformed call, one without --version among them, is a usag
   }
   assert.equal(run(['story', 'check', 'GRA-31', '1', '--version', '1', '--json']).log, 'story check GRA-31 1 --version 1 --json\n');
 });
+test('story check, uncheck and mv are logged in one argument order, so a scenario matches the call, not its spelling', () => {
+  const log = freshLog();
+  runIn(log, ['--json', 'story', 'check', '--version', '1', 'GRA-31', '1']);
+  runIn(log, ['story', 'mv', '--version', '2', '--resolution', 'dropped', '--json', 'GRA-31', 'done']);
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['story check GRA-31 1 --version 1 --json', 'story mv GRA-31 done --version 2 --resolution dropped --json']);
+});
 test('story check: a story the planner lacks is not_found', () => {
   assert.equal(run(['story', 'check', 'GRA-9999', '1', '--version', '1', '--json']).envelope.code, 'not_found');
 });

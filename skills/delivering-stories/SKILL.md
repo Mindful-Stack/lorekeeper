@@ -33,4 +33,5 @@ Do nothing here when a plan or stack run is already moving these stories.
    checked criteria, follow *Verifying criteria* in the reference.
 4. Report one line per story: its key and from → to, or why it did not move, and for a refusal the
    reasons in the reference's wording, and the override a person could run only when the reference
-   says to show it (every reason overridable).
+   says to show it (every reason overridable). A refused move after a check or uncheck leaves those
+   ticks written: say which criteria are now ticked or unticked.

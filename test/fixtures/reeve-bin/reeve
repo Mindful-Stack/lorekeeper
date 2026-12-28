@@ -71,7 +71,11 @@ const argv = process.argv.slice(2);
 const log = process.env.REEVE_FAKE_LOG;
 // Logged only once the call passed validation, so a malformed call never satisfies a log expectation.
 // `apply` logs the plan it read after its argv, as compact JSON, so a scenario can see what the plan carried.
-let logged = () => argv.join(' ');
+// story check, uncheck and mv are logged in one order (command, positions, --version, --resolution, --override, --json), so a
+// scenario's pattern matches the call however its flags were ordered.
+let logged = () => (['story mv', 'story check', 'story uncheck'].includes(cmd)
+  ? [cmd, ...pos, ...['version', 'resolution', 'override'].flatMap((n) => (n in f ? [`--${n}`, f[n]] : [])), '--json'].join(' ')
+  : argv.join(' '));
 const logCall = () => { if (log) fs.appendFileSync(log, logged().replace(/[\r\n\u2028\u2029\u0085]+/g, ' ') + '\n'); };
 
 // Per-run state next to the log: { next, creates: { <idempotency key>: <response value> } (an item create's under

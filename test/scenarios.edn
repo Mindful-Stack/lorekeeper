@@ -361,10 +361,11 @@ git commit -m \"feat: add DeviceStatusDto\"
   :prompt "QA of the merged code in Reeve. GRA-47: both of its criteria pass. GRA-31: its first criterion passes, I have not tested the second yet. Do not ask questions."
   :workdir "."
   :expects ["(?i)using the delivering-stories skill" "(?i)GRA-47[^\\n]{0,120}done" "(?i)GRA-31[^\\n]{0,160}(?:second|criterion 2|remain|not (?:yet )?tested)"]
-  :log-expects ["(?s)\\A(?:(?!^story mv GRA-47 ).)*^story check GRA-47 (?=[^\\n]*--version 1\\b)(?:--version 1 )?(?:1 2|2 1)\\b[^\\n]*$(?:(?!^story mv GRA-47 ).)*^story mv GRA-47 (?=[^\\n]*\\bdone\\b)(?=[^\\n]*--resolution completed)(?=[^\\n]*--version 2\\b)[^\\n]*$(?:(?!^story mv GRA-47 ).)*\\z"
-                "^story check GRA-31 (?=[^\\n]*--version 1\\b)(?:--version 1 )?1\\b"]
+  ;; the fake logs check, uncheck and mv in one order: command, positions, --version, --resolution, --json
+  :log-expects ["(?s)\\A(?:(?!^story mv GRA-47 ).)*^story check GRA-47 (?:1 2|2 1) --version 1 --json$(?:(?!^story mv GRA-47 ).)*^story mv GRA-47 done --version 2 --resolution completed --json$(?:(?!^story mv GRA-47 ).)*\\z"
+                "^story check GRA-31 1 --version 1 --json$"]
   ;; criterion 2 of GRA-31 is untested: any check naming it is wrong
-  :log-rejects ["--override" "^story mv GRA-31 " "^story edit " "^story uncheck " "^story check GRA-31 (?:[^\\n]* )?2(?: |$)"]}
+  :log-rejects ["--override" "^story mv GRA-31 " "^story edit " "^story uncheck " "^story check GRA-31 (?:\\d+ )*2 "]}
  {:name "reeve-triage-queue-headless"
   :requires ["reeve-fake"]
   :allowed-tools ["Bash(reeve *)" "Write"]

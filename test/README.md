@@ -307,14 +307,18 @@ reason, and a fake that answers otherwise is blamed with "fix test/fixtures/reev
 `REEVE_SMOKE_OUT` names a directory for every answer.
 
 `REEVE_FAKE_REFUSE=<text>` makes every command whose name contains `<text>` (e.g. `story create`)
-answer `{"outcome":"refused","reasons":[{"reason":"no_criteria"}]}` with exit 2, so a scenario can
+answer `{"outcome":"refused","overridable":true,"reasons":[{"reason":"no_criteria"}]}` with exit 2, so a scenario can
 check that a skill shows the reasons and stops that step. `decision link` never reports
 `accepted`/`not_accepted`: its check is `not_found`, or `proposed_pr_open` when `--pr` is passed.
 
 `REEVE_FAKE_BLOCKED=<KEY>` makes `<KEY>` blocked by GRA-42, in review and owned by mia@example.com,
 in `story context` and `story mv` alike; `story mv` then refuses a start (exit 2, `overridable: true`)
-and every other story moves freely. `story mv` takes the CLI's kebab argument (`in-progress`) and
-stores snake_case `delivery` (`in_progress`) like the planner; a story with no owner gets the signed-in
+and every other story moves freely, except that `done --resolution completed` is refused (exit 2,
+`overridable: false`, reason `completed_needs_active_origin`) unless the story is in progress, in
+review or testing (kb/ADR-0002 R4), and `done` without `--resolution` is refused `resolution_required`
+the same way. `--resolution` takes `completed` or `dropped` only; any other value is a usage error.
+Dropped is allowed from any state, and a completed story may be re-resolved as dropped. A move to the
+state a story is already in answers it unchanged, without a version bump. `story mv` takes the CLI's kebab argument (`in-progress`) and stores snake_case `delivery` (`in_progress`) like the planner; a story with no owner gets the signed-in
 user as owner on entering an active state (in progress, in review, testing).
 
 `REEVE_FAKE_SIGNIN=expired` makes every call but `auth status` answer an `unauthenticated` error

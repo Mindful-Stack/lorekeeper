@@ -112,6 +112,7 @@ Skills that drive the Reeve planner are tested against a fake `reeve` CLI,
 | `:env {"NAME" "value"}` | Merged last into the child's environment (the link scenario sets `REEVE_FAKE_LINK_CHECK`). |
 | `:allowed-tools [...]` | Added to the base allow-list, and lifts the base deny-list's entry for the same tool; reeve scenarios that write add `"Bash(reeve *)"` and `"Write"` (the skills write briefs and plans to a temporary file and pass it by path; `Bash(node *)` is already in the base list). |
 | `:log-expects [...]` / `:log-rejects [...]` | Regexes matched, multiline (`(?m)` prepended), against the fake log after the run; failures print as `log: <regex>`. A reject is also matched with each line's global flags (`--json`, `--ascii`) moved to the end, so `--json story edit …` cannot escape `^story edit `. Positive evidence that a command was executed, which a transcript match cannot give. |
+| `:brief-expects {"<KEY>" [...]}` | Regexes the brief of each named item must match at the end of the run, read from the fake's state file (the last brief written, not every attempt); failures print as `brief of <KEY>: <regex>`. A negative lookahead (`^(?s)(?!.*Who this is for)`) rejects text. |
 
 **Environment.** Every scenario, fake or not, runs with a fresh empty `REEVE_CONFIG_DIR` and
 without `REEVE_URL`, `REEVE_TOKEN` and `REEVE_BIN`, so a real `reeve` on the `PATH` can never
@@ -248,7 +249,11 @@ Answers use the planner's wire shapes:
   and a name keeps its level. `REEVE_FAKE_COLLISION=1` adds epic `OLD-1` (a key from an earlier
   prefix) and story GRA-49 migrated from a ticket that was `OLD-1` too, the one case where the two
   scopes name different items;
-- brief templates (reeve-planner 0.9.0): nothing is seeded; `template ls [--level initiative|epic]`
+- brief templates (reeve-planner 0.9.0): nothing is seeded unless `REEVE_FAKE_TEMPLATES=1` (GRA-916), which
+  adds initiative templates `Scenario` (the default) and `Bet`, an epic template `Outline` (the default, whose
+  placeholder says "decided"), initiative `GRA-14` and epic `GRA-23` (under GRA-14) whose briefs are the default
+  template's text with nothing filled in, also with no `REEVE_FAKE_LOG`. Initiative `GRA-15`, with an empty brief,
+  is always there. `template ls [--level initiative|epic]`
   and `template show <ID>` read the run's state file, and `template create|edit|rm|default` write
   it under the planner's rules (a name of 1 to 100 characters on one line, one per level whatever
   its case; a body that is not blank; a create that is there with the same body changes nothing; an
@@ -307,14 +312,18 @@ reason, and a fake that answers otherwise is blamed with "fix test/fixtures/reev
 `REEVE_SMOKE_OUT` names a directory for every answer.
 
 `REEVE_FAKE_REFUSE=<text>` makes every command whose name contains `<text>` (e.g. `story create`)
-answer `{"outcome":"refused","reasons":[{"reason":"no_criteria"}]}` with exit 2, so a scenario can
+answer `{"outcome":"refused","overridable":true,"reasons":[{"reason":"no_criteria"}]}` with exit 2, so a scenario can
 check that a skill shows the reasons and stops that step. `decision link` never reports
 `accepted`/`not_accepted`: its check is `not_found`, or `proposed_pr_open` when `--pr` is passed.
 
 `REEVE_FAKE_BLOCKED=<KEY>` makes `<KEY>` blocked by GRA-42, in review and owned by mia@example.com,
 in `story context` and `story mv` alike; `story mv` then refuses a start (exit 2, `overridable: true`)
-and every other story moves freely. `story mv` takes the CLI's kebab argument (`in-progress`) and
-stores snake_case `delivery` (`in_progress`) like the planner; a story with no owner gets the signed-in
+and every other story moves freely, except that `done --resolution completed` is refused (exit 2,
+`overridable: false`, reason `completed_needs_active_origin`) unless the story is in progress, in
+review or testing (kb/ADR-0002 R4), and `done` without `--resolution` is refused `resolution_required`
+the same way. `--resolution` takes `completed` or `dropped` only; any other value is a usage error.
+Dropped is allowed from any state, and a completed story may be re-resolved as dropped. A move to the
+state a story is already in answers it unchanged, without a version bump. `story mv` takes the CLI's kebab argument (`in-progress`) and stores snake_case `delivery` (`in_progress`) like the planner; a story with no owner gets the signed-in
 user as owner on entering an active state (in progress, in review, testing).
 
 `REEVE_FAKE_SIGNIN=expired` makes every call but `auth status` answer an `unauthenticated` error

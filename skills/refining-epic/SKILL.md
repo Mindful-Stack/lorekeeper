@@ -72,33 +72,36 @@ single-quoted argument on one line, as the reference's Arguments section says.
    reference's *Findings* words (or "Findings: none"); they are advisory, so a failed findings read
    is said and the run goes on. Read the epic's comments too, `reeve comment ls --item <EPIC> --json`:
    the discussion is context for step 2, and a failed comment read is likewise said and the run
-   goes on. If any other read does not answer `ok`, stop the run: for
+   goes on. Read the planner's brief templates too, `reeve template ls --json`, once (the
+   reference's *Brief templates*). If any other read does not answer `ok`, stop the run: for
    `not_found` say "The planner has no epic <EPIC>." (or the item it names); for `unauthenticated` or `forbidden` say it and tell the user to run `reeve auth login`;
    otherwise show the code and message. In parallel, dispatch the **knowledge-reader** with the
    epic's title and "Prioritise domain context and architecture patterns.", and the **architect**
    in `survey` mode on the repositories the brief or the user names.
 2. **Discovery conversation.** One question at a time: what done looks like, the boundaries, what
-   is unknown.
+   is known (and what of it is a decision already taken), what is unknown. A brief template's
+   headings add questions and replace none of these.
 3. **Research.** For each open question from step 2 that research can answer, look it up: web
    search or documentation when the session has them, otherwise the knowledge base and the code.
    Say what you looked up and what it answered in one line, `Researched: <topics and findings>`,
    or `Researched: nothing — no open question is answerable by research`.
 4. **Brief.** Start from the existing `value.brief`: keep what still holds, fold in the answers,
-   and show what changes; decisions already taken go under a *Decisions* heading, one line each
-   naming its record, as `<plugin-root>/skills/planning-initiative/reference/brief-template.md`
-   lays it out. Write it only on a yes for this brief (rule 1):
+   and show what changes; decisions already taken go under the brief's decisions heading
+   (*Record it* in decision-triage.md), one line each naming its record, as `<plugin-root>/skills/planning-initiative/reference/brief-layout.md`
+   lays it out. Lay the brief out as the reference's *Brief templates* says (and say which layout
+   you used); never pass `--template` or `--no-template`. Write it only on a yes for this brief (rule 1):
    write the Markdown to a file with the Write tool, then
    `reeve epic edit <EPIC> --brief-file <brief file> --version <version> --json`; keep the new `value.version`.
 5. **Decisions.** Show the decisions step 1 found, worded by the reference; the open
    ones (as its *Wording the planner's answers* section defines them; a closed decision never is)
    go into the report. Then triage by `<plugin-root>/references/decision-triage.md` (read it
    now), as planning-initiative's step 6 does: the open questions from step 2, the epic's known
-   facts that are choices rather than facts, each choice behind a `brief_cites_without_decision`
-   finding from step 1, and every finding of the architect's survey from step 1. Show each candidate with its source and proposed outcome (a kind of record by the
+   facts (under whichever heading holds them) that are choices rather than facts, each choice behind a `brief_cites_without_decision`
+   finding from step 1 (as its *Findings* row says), and every finding of the architect's survey from step 1. Show each candidate with its source and proposed outcome (a kind of record by the
    household's ADR process, a required decision, closing an open required decision as
    decided or withdrawn, or leaving it) before anything is written, and carry out the outcomes the user
-   confirms as that reference says; each recorded decision gets its line under *Decisions* in the
-   epic's brief (fold it into the step 4 brief, or edit the brief once more with the new
+   confirms as that reference says; each recorded decision gets its line under the brief's decisions
+   heading in the epic's brief (fold it into the step 4 brief, or edit the brief once more with the new
    `version`). For each open question that is a consequential choice blocking work (not a
    clarification) and has no decision yet, propose a required decision, as planning-initiative
    does: ask who decides and by when (the due date is optional: with none given, leave
@@ -170,6 +173,7 @@ single-quoted argument on one line, as the reference's Arguments section says.
      Before proposing a new epic or initiative (2 or 3), search for it
      (`reeve search <text> --json`, as the reference's *Search before creating* says): a hit that
      covers the story is its home by 1 or 2 instead; say which key.
+     A new epic's or initiative's brief is laid out as *Brief templates* says (step 1's read).
      For 2 and 3, show the proposed title, brief (and horizon) and create them only on a
      confirmation for that story; in a session that cannot ask, only when the request names that
      create. Otherwise create nothing for it and leave it untriaged with the proposal:

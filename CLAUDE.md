@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repo is
 
-Lorekeeper is a **Claude Code plugin** distributed via the Witan marketplace (`Mindful-Stack/witan`). It exposes the `/lore:*` slash commands, plus a SessionStart hook, several agents, and a set of skills that wire Claude into a separate "shared knowledge base" repo. The plugin itself is almost entirely markdown — commands, skills, and agents are markdown files that Claude reads as instructions. The only executable code is `hooks/load-standards-reminder.sh` and the scripts under `scripts/` (`init-detect.js`, `cultivate-detect.js`, `migrate-manifest.js`, `adr-lint.js` with its modules under `scripts/adr/`, and `reeve-detect.js`).
+Lorekeeper is a **Claude Code plugin** distributed via the Witan marketplace (`Mindful-Stack/witan`). It exposes the `/lore:*` slash commands, plus a SessionStart hook, several agents, and a set of skills that wire Claude into a separate "shared knowledge base" repo. The plugin itself is almost entirely markdown — commands, skills, and agents are markdown files that Claude reads as instructions. The only executable code is `hooks/load-standards-reminder.sh` and the scripts under `scripts/` (`init-detect.js`, `cultivate-detect.js`, `migrate-manifest.js`, `adr-lint.js` with its modules under `scripts/adr/`, `reeve-detect.js`, and `drift-check.js`).
 
 The knowledge base that the plugin reads is **not in this repo**. It lives at a separate path resolved at session start.
 
@@ -28,7 +28,7 @@ The runner executes `claude --print` from a workspace root, passing `--plugin-di
 node --test scripts/__tests__/*.test.js
 ```
 
-These cover the Node scripts (`init-detect.js`, `adr-lint.js` and its helpers, `reeve-detect.js`, the fake `reeve` under `test/fixtures/reeve-bin/`, and the real-planner smoke's helpers in `scripts/__tests__/helpers/reeve-smoke.js`, tested by `reeve-smoke.test.js`) and need Node 22 or later. Use the glob: Node 22+ no longer expands a bare directory argument. CI runs them on Node 22 and 24 (`.github/workflows/test.yml`). `reeve-real-server.test.js` checks that every row of `references/reeve-cli.md`'s *Commands* table has an entry in `test/fixtures/reeve-real/commands.json` and runs those entries against the fake; with `REEVE_SMOKE_SEED` set (the Reeve repository's `mise run skill-smoke`) it runs them against a real planner too (see `test/README.md`).
+These cover the Node scripts (`init-detect.js`, `adr-lint.js` and its helpers, `reeve-detect.js`, `drift-check.js`, the fake `reeve` under `test/fixtures/reeve-bin/`, and the real-planner smoke's helpers in `scripts/__tests__/helpers/reeve-smoke.js`, tested by `reeve-smoke.test.js`) and need Node 22 or later. Use the glob: Node 22+ no longer expands a bare directory argument. CI runs them on Node 22 and 24 (`.github/workflows/test.yml`). `reeve-real-server.test.js` checks that every row of `references/reeve-cli.md`'s *Commands* table has an entry in `test/fixtures/reeve-real/commands.json` and runs those entries against the fake; with `REEVE_SMOKE_SEED` set (the Reeve repository's `mise run skill-smoke`) it runs them against a real planner too (see `test/README.md`).
 
 ### Debug mode for the SessionStart hook
 
@@ -77,6 +77,8 @@ output back into the knowledge base.
 
 The second exception is `scripts/reeve-detect.js`: every skill that touches the Reeve planner must agree on whether it is present and signed in (kb/ADR-0005 R1: `reeve --version` reports `reeve-planner`, `reeve auth status --json` is ok), with a timeout so a hanging binary never hangs a session — one tested script instead of the same two checks written into five skills. It reads nothing from a knowledge base and writes nothing.
 
+The third exception is `scripts/drift-check.js`, the gatherer behind the manual `drift-check` skill (comments near changed code, prose naming removed symbols or paths, living docs, the PR body). It is Node, not Python, so the plugin keeps one runtime. Which folders are snapshots (the ADR homes, a knowledge base checked out inside the repo) comes from the manifest through `scripts/adr/homes.js`, and which repo the checkout is through `scripts/adr/selection.js`, as `adr-lint` takes both; no folder name is hard-coded. It only reads the repository. Nothing runs it automatically: no hook row and no `/lore:review` step (`drift-check.test.js` checks both).
+
 ### Layer priority for knowledge
 
 Whenever multiple knowledge sources address the same topic, the agreed priority (encoded in `agents/knowledge-reader/AGENT.md`, `agents/knowledge-question-answerer/AGENT.md`, and `skills/reviewing-changes/SKILL.md`) is:
@@ -100,32 +102,29 @@ The SessionStart hook's systemMessage names skills like `pattern-identifier`, `b
 
 The plugin's `name` (in `.claude-plugin/plugin.json`) is `lore`, so slash commands are `/lore:` (e.g. `/lore:prime`, `/lore:review`). In Claude Code the command namespace is **always** the plugin `name` — there is no separate prefix field — so the `/lore:` prefix comes from `name`, not from the `commands/` filenames (which are short: `prime.md`, `review.md`). The **Lorekeeper** name/brand lives on in the GitHub repo (`Mindful-Stack/lorekeeper`) and the marketplace description; only the invocation handle (`lore@witan`, `/lore:`) is short.
 
-## Version bumps are mandatory
+## Version bumps happen once per release
 
-Any PR that changes plugin contents — hooks, skills, agents, commands, scripts, manifests, even docs that ship inside the plugin — **must** bump the plugin's `version` field. The Claude Code updater compares manifest versions, not git SHAs: if the version doesn't move, `/plugin update lore@witan` short-circuits and every cached install keeps running the old code indefinitely.
+PRs leave the version alone. A **release PR** bumps it once, in all four manifests, when something worth shipping has merged. The version must still move for every release: the Claude Code updater compares manifest versions, not git SHAs, so if the version doesn't move, `/plugin update lore@witan` short-circuits and every cached install keeps running the old code indefinitely. A merged PR therefore reaches cached installs only at the next release.
 
-Follow [semantic versioning](https://semver.org/):
+Follow [semantic versioning](https://semver.org/), applied to everything merged since the last release (the largest change decides):
 
 - **PATCH** (`1.0.X`) — bug fixes, hook tweaks, doc-only changes inside the plugin, internal refactors. Anything backwards-compatible that users don't need to know about.
 - **MINOR** (`1.X.0`) — new commands, new skills, new agents, additive options. Backwards-compatible new functionality.
 - **MAJOR** (`X.0.0`) — breaking changes: renamed/removed commands, changed config or manifest schema, anything users will need to adjust for.
 
-The version field appears in four manifests — keep them in sync, in the same PR as the change:
+The version field appears in four manifests — the release PR keeps them in sync:
 
 - `.claude-plugin/plugin.json` → `version`
 - `.codex-plugin/plugin.json` → `version`
 - `package.json` → `version`
-- `Mindful-Stack/witan` marketplace listing → the lorekeeper entry's `version` *(lives in the witan repo — this is the one the updater actually compares against, so a bump here needs a companion PR there)*
-
-Don't defer the bump to a "release PR" later — by the time later comes, multiple changes are unreleased and cached installs are increasingly drifted. Bump in the same PR as the change, every time.
+- `Mindful-Stack/witan` marketplace listing → the lorekeeper entry's `version` *(lives in the witan repo — this is the one the updater actually compares against, so the release needs a companion PR there)*
 
 ## Releases
 
-- After a version bump merges, tag the merge commit `vX.Y.Z` and publish a GitHub release.
+- After a release PR merges, tag the merge commit `vX.Y.Z` and publish a GitHub release.
 - The release notes open with **Gate-relevant changes**: any change to `verdict`, `select --json`, `schemas/`, `scripts/adr/selection.js`, `scripts/adr/coverage.js` or `adr-lint check`, or "none".
-- Consumers pin a tag, never `main`.
+- ADR-gate consumers pin a tag, never `main`; an integration smoke that tests Lorekeeper's head may track `main` on purpose.
 - A breaking change to the findings document adds a `schemas/adr-findings.v<N>.schema.json` file instead of editing v1.
-- The witan listing bump follows the rule above.
 
 ## Things to avoid
 

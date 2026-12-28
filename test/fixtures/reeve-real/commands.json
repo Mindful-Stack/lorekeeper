@@ -3,7 +3,7 @@
   "seed": [
     { "bind": "initiative", "argv": ["initiative", "create", "--title", "Skill smoke initiative", "--horizon", "Now", "--brief", "Seeded by the skill smoke.", "--idempotency-key", "skill-smoke:SEED-1:{{run_id}}:1", "--json"] },
     { "bind": "epic", "argv": ["epic", "create", "--initiative", "{{initiative.key}}", "--title", "Skill smoke epic", "--brief", "Seeded by the skill smoke.", "--idempotency-key", "skill-smoke:SEED-1:{{run_id}}:2", "--json"] },
-    { "bind": "story", "argv": ["story", "create", "--epic", "{{epic.key}}", "--title", "Skill smoke story", "--kind", "story", "--criterion", "It is seeded", "--idempotency-key", "skill-smoke:SEED-1:{{run_id}}:3", "--json"] },
+    { "bind": "story", "argv": ["story", "create", "--epic", "{{epic.key}}", "--title", "Skill smoke story", "--kind", "story", "--criterion", "It is seeded", "--criterion", "It is verified", "--idempotency-key", "skill-smoke:SEED-1:{{run_id}}:3", "--json"] },
     { "bind": "untriaged", "argv": ["story", "create", "--title", "Skill smoke untriaged story", "--kind", "story", "--idempotency-key", "skill-smoke:SEED-1:{{run_id}}:4", "--json"] },
     { "bind": "closable", "argv": ["story", "create", "--title", "Skill smoke dropped story", "--kind", "chore", "--idempotency-key", "skill-smoke:SEED-1:{{run_id}}:7", "--json"] },
     { "bind": "decision", "argv": ["decision", "require", "--on", "{{epic.key}}", "--title", "Skill smoke seeded decision", "--decider", "{{email}}", "--idempotency-key", "skill-smoke:SEED-1:{{run_id}}:5", "--json"] },
@@ -167,10 +167,11 @@
       "may_be_empty": ["value[]"]
     },
     {
-      "row": "`reeve story show <KEY> --json`",
-      "argv": ["story", "show", "{{story.key}}", "--json"],
-      "reads": ["value.key", "value.title", "value.kind", "value.epic", "value.delivery", "value.owner", "value.criteria[].text", "value.criteria[].done", "value.version", "value.links[].type", "value.links[].direction", "value.links[].label", "value.links[].item.key", "value.links[].item.level", "value.links[].item.title", "value.web_links[].id", "value.web_links[].title", "value.web_links[].url"],
-      "types": { "value.key": "string", "value.title": "string", "value.kind": "string", "value.epic": "string|null", "value.delivery": "string", "value.owner": "string|null", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number", "value.links[].type": "string", "value.links[].direction": "string", "value.links[].label": "string", "value.links[].item.key": "string", "value.links[].item.level": "string", "value.links[].item.title": "string", "value.web_links[].id": "number", "value.web_links[].title": "string", "value.web_links[].url": "string" }
+      "row": "`reeve story activity <KEY> [--limit <n>] --json` / `reeve epic activity <KEY> [--limit <n>] --json` / `reeve initiative activity <KEY> [--limit <n>] --json`",
+      "argv": ["story", "activity", "{{story.key}}", "--limit", "5", "--json"],
+      "alternates": [["epic", "activity", "{{epic.key}}", "--json"], ["initiative", "activity", "{{initiative.key}}", "--json"]],
+      "reads": ["value[].id", "value[].at", "value[].actor", "value[].via", "value[].entity_type", "value[].entity_key", "value[].action", "value[].payload", "value[].text"],
+      "types": { "value[].id": "number", "value[].at": "string", "value[].actor": "string", "value[].via": "string", "value[].entity_type": "string", "value[].entity_key": "string", "value[].action": "string", "value[].payload": "object", "value[].text": "string" }
     },
     {
       "row": "`reeve story ls --epic <KEY> --json` / `reeve story ls --untriaged --json`",
@@ -201,10 +202,47 @@
       "types": { "value.version": "number" }
     },
     {
+      "row": "`reeve story check <KEY> <N> … --version <n> --json`",
+      "bind": "ticked",
+      "argv": ["story", "check", "{{story.key}}", "1", "2", "--version", "{{story.version}}", "--json"],
+      "reads": ["value.key", "value.criteria[].text", "value.criteria[].done", "value.version"],
+      "types": { "value.key": "string", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number" },
+      "checks": [
+        { "at": "value.criteria[]", "all": { "done": true } },
+        { "at": "value", "some": { "version": 2 } }
+      ]
+    },
+    {
+      "row": "`reeve story show <KEY> --json`",
+      "argv": ["story", "show", "{{story.key}}", "--json"],
+      "reads": ["value.key", "value.title", "value.kind", "value.epic", "value.delivery", "value.owner", "value.criteria[].text", "value.criteria[].done", "value.version", "value.links[].type", "value.links[].direction", "value.links[].label", "value.links[].item.key", "value.links[].item.level", "value.links[].item.kind", "value.links[].item.title", "value.web_links[].id", "value.web_links[].title", "value.web_links[].url"],
+      "types": { "value.key": "string", "value.title": "string", "value.kind": "string", "value.epic": "string|null", "value.delivery": "string", "value.owner": "string|null", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number", "value.links[].type": "string", "value.links[].direction": "string", "value.links[].label": "string", "value.links[].item.key": "string", "value.links[].item.level": "string", "value.links[].item.kind": "string|null", "value.links[].item.title": "string", "value.web_links[].id": "number", "value.web_links[].title": "string", "value.web_links[].url": "string" },
+      "checks": [
+        { "at": "value", "some": { "version": "{{ticked.version}}" } },
+        { "at": "value.criteria[]", "some": { "text": "It is seeded", "done": true } },
+        { "at": "value.criteria[]", "some": { "text": "It is verified", "done": true } }
+      ]
+    },
+    {
+      "row": "`reeve story uncheck <KEY> <N> … --version <n> --json`",
+      "bind": "unticked",
+      "argv": ["story", "uncheck", "{{story.key}}", "2", "--version", "{{ticked.version}}", "--json"],
+      "reads": ["value.key", "value.criteria[].text", "value.criteria[].done", "value.version"],
+      "types": { "value.key": "string", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number" },
+      "checks": [
+        { "at": "value.criteria[]", "some": { "text": "It is seeded", "done": true } },
+        { "at": "value.criteria[]", "some": { "text": "It is verified", "done": false } },
+        { "at": "value", "some": { "version": 3 } }
+      ]
+    },
+    {
       "row": "`reeve story mv <KEY> <delivery> [--version <n>] [--resolution completed|dropped] --json`",
       "argv": ["story", "mv", "{{closable.key}}", "done", "--resolution", "dropped", "--json"],
       "reads": ["value.delivery", "value.resolution", "value.owner"],
-      "types": { "value.delivery": "string", "value.resolution": "string|null", "value.owner": "string|null" }
+      "types": { "value.delivery": "string", "value.resolution": "string|null", "value.owner": "string|null" },
+      "checks": [
+        { "at": "value", "all": { "delivery": "done", "resolution": "dropped" } }
+      ]
     },
     {
       "row": "`reeve decision require --on <KEY> --title <title> --decider <email> --reversibility one-way|two-way [--due YYYY-MM-DD] --idempotency-key <key> --json`",
@@ -297,8 +335,8 @@
       "row": "`reeve story context <KEY> --json`",
       "bind": "shotctx",
       "argv": ["story", "context", "{{shot.story}}", "--json"],
-      "reads": ["value.story", "value.epic", "value.initiative", "value.required_decisions[]", "value.blockers[]", "value.comments[]", "value.readiness", "value.readiness.ready", "value.goals[].goal", "value.goals[].starts_on", "value.goals[].ends_on", "value.goals[].via", "value.attachments[].id", "value.attachments[].owner.item", "value.attachments[].filename", "value.story.links[].type", "value.story.links[].direction", "value.story.links[].label", "value.story.links[].item.key", "value.story.links[].item.level", "value.story.links[].item.title", "value.story.web_links[].id", "value.story.web_links[].title", "value.story.web_links[].url"],
-      "types": { "value.story": "object", "value.epic": "object|null", "value.initiative": "object|null", "value.required_decisions[]": "object", "value.blockers[]": "object", "value.comments[]": "object", "value.readiness": "object", "value.readiness.ready": "boolean", "value.goals[].goal": "object", "value.goals[].starts_on": "string", "value.goals[].ends_on": "string", "value.goals[].via": "string", "value.attachments[].id": "string", "value.attachments[].owner.item": "string", "value.attachments[].filename": "string", "value.story.links[].type": "string", "value.story.links[].direction": "string", "value.story.links[].label": "string", "value.story.links[].item.key": "string", "value.story.links[].item.level": "string", "value.story.links[].item.title": "string", "value.story.web_links[].id": "number", "value.story.web_links[].title": "string", "value.story.web_links[].url": "string" },
+      "reads": ["value.story", "value.epic", "value.initiative", "value.required_decisions[]", "value.blockers[]", "value.comments[]", "value.readiness", "value.readiness.ready", "value.goals[].goal", "value.goals[].starts_on", "value.goals[].ends_on", "value.goals[].via", "value.attachments[].id", "value.attachments[].owner.item", "value.attachments[].filename", "value.story.links[].type", "value.story.links[].direction", "value.story.links[].label", "value.story.links[].item.key", "value.story.links[].item.level", "value.story.links[].item.kind", "value.story.links[].item.title", "value.story.web_links[].id", "value.story.web_links[].title", "value.story.web_links[].url"],
+      "types": { "value.story": "object", "value.epic": "object|null", "value.initiative": "object|null", "value.required_decisions[]": "object", "value.blockers[]": "object", "value.comments[]": "object", "value.readiness": "object", "value.readiness.ready": "boolean", "value.goals[].goal": "object", "value.goals[].starts_on": "string", "value.goals[].ends_on": "string", "value.goals[].via": "string", "value.attachments[].id": "string", "value.attachments[].owner.item": "string", "value.attachments[].filename": "string", "value.story.links[].type": "string", "value.story.links[].direction": "string", "value.story.links[].label": "string", "value.story.links[].item.key": "string", "value.story.links[].item.level": "string", "value.story.links[].item.kind": "string|null", "value.story.links[].item.title": "string", "value.story.web_links[].id": "number", "value.story.web_links[].title": "string", "value.story.web_links[].url": "string" },
       "may_be_empty": ["value.blockers[]"]
     },
     {
@@ -334,8 +372,12 @@
     {
       "row": "`reeve story ls --goal <id|any|none> --json`",
       "argv": ["story", "ls", "--goal", "{{active.sprint.goals.0.id}}", "--json"],
-      "reads": ["value[].story.key", "value[].readiness.ready", "value[].story.goals[].id", "value[].story.goals[].outcome", "value[].story.goals[].via"],
-      "types": { "value[].story.key": "string", "value[].readiness.ready": "boolean", "value[].story.goals[].id": "number", "value[].story.goals[].outcome": "string", "value[].story.goals[].via": "string" }
+      "reads": ["value[].story.key", "value[].readiness.ready", "value[].story.goals[].id", "value[].story.goals[].outcome", "value[].story.goals[].via", "value[].story.criteria[].text", "value[].story.criteria[].done"],
+      "types": { "value[].story.criteria[].text": "string", "value[].story.criteria[].done": "boolean", "value[].story.key": "string", "value[].readiness.ready": "boolean", "value[].story.goals[].id": "number", "value[].story.goals[].outcome": "string", "value[].story.goals[].via": "string" },
+      "may_be_empty": ["value[].story.criteria[]"],
+      "checks": [
+        { "at": "value[].story", "some": { "key": "{{story.key}}", "version": "{{unticked.version}}", "criteria.0.text": "It is seeded", "criteria.0.done": true, "criteria.1.text": "It is verified", "criteria.1.done": false } }
+      ]
     },
     {
       "row": "`reeve goal link <id> <KEY> [<KEY> …] --json`",
@@ -366,21 +408,21 @@
       "row": "`reeve link ls <KEY> --json`",
       "argv": ["link", "ls", "{{story.key}}", "--json"],
       "checks": [
-        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "label": "relates to", "item.key": "{{initiative.key}}", "item.level": "initiative" } },
-        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{epic.key}}", "item.level": "epic" } },
-        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{shot.story}}", "item.level": "story" } },
+        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "label": "relates to", "item.key": "{{initiative.key}}", "item.level": "initiative", "item.kind": null } },
+        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{epic.key}}", "item.level": "epic", "item.kind": null } },
+        { "at": "value.links[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{shot.story}}", "item.level": "story", "item.kind": "chore" } },
         { "at": "value.web_links[]", "some": { "title": "Skill smoke story page", "url": "https://example.com/skill-smoke/story" } },
         { "at": "value.web_links[]", "some": { "title": "Skill smoke extra page", "url": "https://example.com/skill-smoke/extra" } }
       ],
-      "reads": ["value.links[].type", "value.links[].direction", "value.links[].label", "value.links[].item.key", "value.links[].item.level", "value.links[].item.title", "value.web_links[].id", "value.web_links[].title", "value.web_links[].url"],
-      "types": { "value.links[].type": "string", "value.links[].direction": "string", "value.links[].label": "string", "value.links[].item.key": "string", "value.links[].item.level": "string", "value.links[].item.title": "string", "value.web_links[].id": "number", "value.web_links[].title": "string", "value.web_links[].url": "string" }
+      "reads": ["value.links[].type", "value.links[].direction", "value.links[].label", "value.links[].item.key", "value.links[].item.level", "value.links[].item.kind", "value.links[].item.title", "value.web_links[].id", "value.web_links[].title", "value.web_links[].url"],
+      "types": { "value.links[].type": "string", "value.links[].direction": "string", "value.links[].label": "string", "value.links[].item.key": "string", "value.links[].item.level": "string", "value.links[].item.kind": "string|null", "value.links[].item.title": "string", "value.web_links[].id": "number", "value.web_links[].title": "string", "value.web_links[].url": "string" }
     },
     {
       "row": "`reeve link add <KEY> follows|duplicates|relates-to <OTHER> --json`",
       "argv": ["link", "add", "{{untriaged.key}}", "follows", "{{story.key}}", "--json"],
-      "checks": [{ "at": "value[]", "some": { "type": "follows", "direction": "out", "label": "follows", "item.key": "{{story.key}}", "item.level": "story" } }],
-      "reads": ["value[].type", "value[].direction", "value[].label", "value[].item.key", "value[].item.level", "value[].item.title"],
-      "types": { "value[].type": "string", "value[].direction": "string", "value[].label": "string", "value[].item.key": "string", "value[].item.level": "string", "value[].item.title": "string" }
+      "checks": [{ "at": "value[]", "some": { "type": "follows", "direction": "out", "label": "follows", "item.key": "{{story.key}}", "item.level": "story", "item.kind": "story" } }],
+      "reads": ["value[].type", "value[].direction", "value[].label", "value[].item.key", "value[].item.level", "value[].item.kind", "value[].item.title"],
+      "types": { "value[].type": "string", "value[].direction": "string", "value[].label": "string", "value[].item.key": "string", "value[].item.level": "string", "value[].item.kind": "string|null", "value[].item.title": "string" }
     },
     {
       "row": "`reeve link rm <KEY> follows|duplicates|relates-to <OTHER> --json`",
@@ -391,8 +433,8 @@
         { "at": "value[]", "some": { "type": "relates_to", "direction": "out", "item.key": "{{shot.story}}" } },
         { "at": "value[]", "some": { "type": "follows", "direction": "in", "label": "is followed by", "item.key": "{{untriaged.key}}" } }
       ],
-      "reads": ["value[].type", "value[].direction", "value[].label", "value[].item.key", "value[].item.level", "value[].item.title"],
-      "types": { "value[].type": "string", "value[].direction": "string", "value[].label": "string", "value[].item.key": "string", "value[].item.level": "string", "value[].item.title": "string" }
+      "reads": ["value[].type", "value[].direction", "value[].label", "value[].item.key", "value[].item.level", "value[].item.kind", "value[].item.title"],
+      "types": { "value[].type": "string", "value[].direction": "string", "value[].label": "string", "value[].item.key": "string", "value[].item.level": "string", "value[].item.kind": "string|null", "value[].item.title": "string" }
     },
     {
       "row": "`reeve link add <KEY> --url <url> --title <title> --json`",
@@ -443,6 +485,8 @@
     { "argv": ["epic", "promise", "{{epic.key}}", "--clear", "--json"], "reason": "interactive_only" },
     { "argv": ["epic", "close", "{{epic.key}}", "--resolution", "completed", "--json"], "reason": "epic_has_open_stories" },
     { "argv": ["epic", "close", "{{merged_epic.key}}", "--resolution", "dropped", "--json"], "reason": "epic_closed", "with": { "epic": "{{merged_epic.key}}" } },
-    { "argv": ["story", "create", "--epic", "{{merged_epic.key}}", "--title", "Skill smoke story in a closed epic", "--kind", "story", "--idempotency-key", "skill-smoke:SEED-1:{{run_id}}:10", "--json"], "reason": "epic_closed", "with": { "epic": "{{merged_epic.key}}" } }
+    { "argv": ["story", "create", "--epic", "{{merged_epic.key}}", "--title", "Skill smoke story in a closed epic", "--kind", "story", "--idempotency-key", "skill-smoke:SEED-1:{{run_id}}:10", "--json"], "reason": "epic_closed", "with": { "epic": "{{merged_epic.key}}" } },
+    { "argv": ["story", "mv", "{{closable.key}}", "done", "--resolution", "completed", "--json"], "reason": "completed_needs_active_origin" },
+    { "argv": ["story", "mv", "{{untriaged.key}}", "done", "--resolution", "completed", "--json"], "reason": "completed_needs_active_origin" }
   ]
 }

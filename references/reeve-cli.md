@@ -298,10 +298,11 @@ whole criteria list back with only the named flags changed, and answers the upda
 its text and flag. A tick that changes nothing (checking a criterion already done, say) answers `ok` with the story as it
 stands and sends no write, so its `version` is unchanged.
 
-**Pass `--version`.** Take the positions from a read (`story show` or `story context`) and pass that read's `.version`
-(`value.story.version` in `story context --json`) as `--version <n>`, so a criterion added, removed or reordered since
-cannot be ticked by mistake. The version is judged first: one that is not the story's is a `conflict` (message
-`the story changed since it was read`, `current` the version now, nothing written), whatever the positions.
+**`--version` is required** (without it the command is a usage error). Take the positions from a read (`story show` or
+`story context`) and pass that read's `.version` (`value.story.version` in `story context --json`), so a criterion added,
+removed or reordered since cannot be ticked by mistake. The version is judged first: one that is not the story's is a
+`conflict` (message `the story changed since it was read`, `current` the version now, nothing written), whatever the
+positions.
 
 Tick a criterion when the work that satisfies it is done, and untick one that turns out not to hold; do not retype the
 list with `story edit --criterion`, which replaces all of them. These answers are `validation` errors (exit 1) raised
@@ -310,9 +311,6 @@ before anything is written:
 - `criterion 4 does not exist; ABC-1 has criteria 1 to 3`
 - `ABC-1 has no criteria`
 - `criterion 2 is named twice`
-
-A `conflict` means the story changed after the version given: read it again and work out the positions again against it
-before retrying.
 
 ## Moving stories
 
@@ -325,11 +323,11 @@ request's status on its own (kb/ADR-0002 R4).
 | Work on a story starts | `reeve story mv <KEY> in-progress --version <n> --json` |
 | The pull request that completes it is ready for review (opened as ready, or marked ready) | `reeve story mv <KEY> in-review --version <n> --json`, for each key in its `## Stories` |
 | That pull request merges into the default branch | `reeve story mv <KEY> testing --version <n> --json`, for each key in its `## Stories` |
-| Its acceptance criteria are verified on the merged code | every current criterion passed: `reeve story check <KEY> <N> … --version <n> --json` for those not yet ticked, then `reeve story mv <KEY> done --resolution completed --version <n> --json`; any failed: `reeve story uncheck <KEY> <N> … --version <n> --json`, then `reeve story mv <KEY> in-progress --version <n> --json` (*Verifying criteria* below) |
+| Its acceptance criteria are verified on the merged code | as *Verifying criteria* below says: tick what passed (`reeve story check <KEY> <N> … --version <n> --json`); every criterion passed: `reeve story mv <KEY> done --resolution completed --version <n> --json`; any failed: untick it (`reeve story uncheck <KEY> <N> … --version <n> --json`), then `reeve story mv <KEY> in-progress --version <n> --json` |
 
 **Verifying criteria.** `<N>` is a criterion's index in `value.story.criteria[]` plus one. Each write (a check, an
-uncheck, the move) passes the `.version` the previous successful write answered, starting from the `story context`
-read's `value.story.version`. Tick what passed. Then, if any criterion failed, untick the failed ones and move back to
+uncheck, the move) passes the `.version` the write before it answered, the first one the `story context` read's
+`value.story.version`. Tick what passed. Then, if any criterion failed, untick the failed ones and move back to
 in-progress; else, if every criterion has passed, move to done; else (none failed, some not yet tested) leave the story
 where it is and say which remain. On a `conflict`, read `story context` again and verify again against what it shows.
 
@@ -337,7 +335,7 @@ Use the planner only when the detector (*Detection*) printed `present` and `sign
 is the signed-in user. Without them, make no moves and say nothing about them (kb/ADR-0005 R1).
 
 **Read before moving.** `reeve story context <KEY> --json` gives `value.story.delivery`, `.owner`
-and `.version`; every move passes that `.version` as `--version <n>` (after a criteria write that succeeded, the write's `.version` instead: *Verifying criteria*), so a story changed meanwhile
+and `.version`; every move passes that `.version` as `--version <n>`, so a story changed meanwhile
 (moved to done by someone else, say) conflicts instead of being dragged back. Order: `todo`, `in_progress`, `in_review`, `testing`, `done`. The command arguments are
 written with a hyphen (`in-progress`, `in-review`), the stored `delivery` with an underscore
 (`in_progress`, `in_review`). A story already at or past the target is left where it is and
@@ -366,7 +364,7 @@ unowned dependent without a mover, so it can read blocked while its blocker's ow
 it: the move is the test, not a readiness check beforehand. Assigning a run of stories to one owner
 when it is refined, when the user names that owner, keeps them visible as ready to that owner.
 
-**Version conflict** (`code: conflict`): read the story again and retry once (for verified criteria, verify again: *Verifying criteria*).
+**Version conflict** (`code: conflict`): read the story again and retry once.
 
 ### A pull request's `## Stories`
 

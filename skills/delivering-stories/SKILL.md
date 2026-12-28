@@ -27,11 +27,10 @@ Do nothing here when a plan or stack run is already moving these stories.
      (`gh repo view <owner/repo> --json defaultBranchRef`). A PR in a stack goes through the stack
      skill's *advance* instead. A missing or empty
      section: ask which stories it completes and write the section (`gh pr edit`) once confirmed;
-   - criteria checked: the key the user named, and whether the check passed.
+   - criteria checked: the key the user named, and which of its criteria passed, failed or are not yet tested.
 3. For each story, `reeve story context <KEY> --json`, then the move *Moving stories* gives for that
    moment, with its rules on stories further along, someone else's story, refusals and conflicts. For
-   checked criteria, follow *Verifying criteria* in the reference: a failed criterion sends the story back
-   to in-progress, and each write uses the version the previous one answered.
+   checked criteria, follow *Verifying criteria* in the reference.
 4. Report one line per story: its key and from → to, or why it did not move, and for a refusal the
    reasons in the reference's wording, and the override a person could run only when the reference
    says to show it (every reason overridable).

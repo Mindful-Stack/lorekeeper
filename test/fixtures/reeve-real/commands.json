@@ -152,7 +152,7 @@
       "types": { "value.key": "string", "value.criteria[].text": "string", "value.criteria[].done": "boolean", "value.version": "number" },
       "checks": [
         { "at": "value.criteria[]", "all": { "done": true } },
-        { "at": "value", "some": { "version": "{{story.version+1}}" } }
+        { "at": "value", "some": { "version": 2 } }
       ]
     },
     {
@@ -175,7 +175,7 @@
       "checks": [
         { "at": "value.criteria[]", "some": { "text": "It is seeded", "done": true } },
         { "at": "value.criteria[]", "some": { "text": "It is verified", "done": false } },
-        { "at": "value", "some": { "version": "{{ticked.version+1}}" } }
+        { "at": "value", "some": { "version": 3 } }
       ]
     },
     {

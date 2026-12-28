@@ -188,6 +188,8 @@ One exception: the comment that marks a duplicate, `Duplicate of <DUP>.` on item
 | `reeve story mv <KEY> <delivery> [--version <n>] [--resolution completed\|dropped] --json` | `value.delivery` (todo, in_progress, in_review, testing or done), `.resolution`, `.owner`; moving to done needs a resolution; --override is a person's (interactive tokens only), never passed by a skill. Skills move a story at the moments of work (*Moving stories*) and to close an item as dropped (a won't-do or duplicate) |
 | `reeve story create --epic <KEY> --title <title> --kind story\|bug\|chore --criterion <text> [--criterion <text> …] [--owner <email>] --idempotency-key <key> --json` | `value.key`; an owner who is not an allowed user is a `validation` error |
 | `reeve story edit <KEY> --version <n> [--epic <KEY>] [--kind story\|bug\|chore] [--owner <email>] --json` | `value.version`; an owner who is not an allowed user is a `validation` error |
+| `reeve story check <KEY> <N> … --version <n> --json` | `value.key`, `.criteria[]` (each `{text, done}`) and `.version`, the story as written, with the criteria at the 1-based positions given ticked; a position is the number printed before a criterion, or, in the JSON answer, the criterion's index in `.criteria[]` plus one (see *Ticking criteria*) |
+| `reeve story uncheck <KEY> <N> … --version <n> --json` | `value.key`, `.criteria[]` and `.version`, with the criteria at the positions given unticked |
 | `reeve apply <plan file> --json` | `value.items[]`: `name`, `item`, `key`, `created`; `value.decisions[]`: `name`, `id`, `created`; `value.blocks[]`: `story`, `blocked_by`, `created`; `value.links[]`: `from`, `from_level`, `type`, `to`, `to_level`, `created`; `value.web_links[]`: `on`, `level`, `id`, `title`, `url`, `created` (see *Plans*) |
 | `reeve story context <KEY> --json` | `value`: `{story, epic, initiative, required_decisions[], blockers[], comments[], readiness}`; `value.goals[]`: `{goal, starts_on, ends_on, via}`, the active sprint's goals the story serves (empty when none; see *Sprints and goals*); `value.attachments[]`: `id`, `owner.item` (story, epic or initiative), `filename`; the story's screenshots (its comments' included), then its epic's and initiative's (empty when none); `value.story.links[]`: `{type, direction, label, item: {key, level, kind, title}}` and `value.story.web_links[]`: `{id, title, url}`, the story's own item links and web links (empty when none; the epic and initiative in this answer carry neither: see *Item links and web links*) |
 | `reeve attachment get <ID> --dir <dir> --json` | `value.path`, the downloaded image (named by the id with a png, jpg or webp extension, in the --dir directory, which is created if missing) |
@@ -241,6 +243,31 @@ being numbered rather than keyed, takes `--decision <id>`. `--story <KEY>` is an
 No command lists the planner's configured repositories or horizon buckets (they are in
 `GET /api/v1/config`, which the CLI does not expose): ask for them, or take them from the request.
 
+## Ticking criteria
+
+A story's acceptance criteria each carry a done flag. `story show` and `story context` number them from 1 (`  1. [x] text`
+in `story show`, `1. [x] text` under `## Criteria` in `story context`), and that number is the position
+(in a `--json` answer, the criterion's index in `.criteria[]` plus one; in `story context --json`, in `value.story.criteria[]`)
+`story check` and `story uncheck` take: `reeve story check <KEY> 2 3 --version <n> --json` ticks the second and third. At least one
+position is required; a zero, a word or none is a usage error (exit 1, no envelope). The CLI reads the story, sends the
+whole criteria list back with only the named flags changed, and answers the updated story, so every other criterion keeps
+its text and flag. A tick that changes nothing (checking a criterion already done, say) answers `ok` with the story as it
+stands and sends no write, so its `version` is unchanged.
+
+**`--version` is required** (without it the command is a usage error). Take the positions from a read (`story show` or
+`story context`) and pass that read's `.version` (`value.story.version` in `story context --json`), so a criterion added,
+removed or reordered since cannot be ticked by mistake. The version is judged first: one that is not the story's is a
+`conflict` (message `the story changed since it was read`, `current` the version now, nothing written), whatever the
+positions.
+
+Tick a criterion when the work that satisfies it is done, and untick one that turns out not to hold; do not retype the
+list with `story edit --criterion`, which replaces all of them. These answers are `validation` errors (exit 1) raised
+before anything is written:
+
+- `criterion 4 does not exist; ABC-1 has criteria 1 to 3`
+- `ABC-1 has no criteria`
+- `criterion 2 is named twice`
+
 ## Moving stories
 
 A story moves when its work happens, by its owner or the agent working for them (kb/ADR-0028). A
@@ -252,13 +279,20 @@ request's status on its own (kb/ADR-0002 R4).
 | Work on a story starts | `reeve story mv <KEY> in-progress --version <n> --json` |
 | The pull request that completes it is ready for review (opened as ready, or marked ready) | `reeve story mv <KEY> in-review --version <n> --json`, for each key in its `## Stories` |
 | That pull request merges into the default branch | `reeve story mv <KEY> testing --version <n> --json`, for each key in its `## Stories` |
-| Its acceptance criteria are verified on the merged code | `reeve story mv <KEY> done --resolution completed --version <n> --json`; failed: `reeve story mv <KEY> in-progress --version <n> --json` |
+| Its acceptance criteria are verified on the merged code | as *Verifying criteria* below says: tick what passed (`reeve story check <KEY> <N> … --version <n> --json`); every criterion passed: `reeve story mv <KEY> done --resolution completed --version <n> --json`; any failed: untick it (`reeve story uncheck <KEY> <N> … --version <n> --json`), then `reeve story mv <KEY> in-progress --version <n> --json` |
+
+**Verifying criteria.** `<N>` is a criterion's index in `value.story.criteria[]` plus one. Each write (a check, an
+uncheck, the move) passes the `.version` the write before it answered, the first one the `story context` read's
+`value.story.version`. Tick what passed. Then, if any criterion failed, untick the failed ones and move back to
+in-progress; else, if every criterion has passed, move to done; else (none failed, some not yet tested) leave the story
+where it is and say which remain. On a `conflict`, read `story context` again and verify again against what it shows.
 
 Use the planner only when the detector (*Detection*) printed `present` and `signed_in`; its `email`
 is the signed-in user. Without them, make no moves and say nothing about them (kb/ADR-0005 R1).
 
 **Read before moving.** `reeve story context <KEY> --json` gives `value.story.delivery`, `.owner`
-and `.version`; every move passes that `.version` as `--version <n>`, so a story changed meanwhile
+and `.version`; a move passes that `.version` as `--version <n>` (after a check or uncheck, the version
+that write answered: *Verifying criteria*), so a story changed meanwhile
 (moved to done by someone else, say) conflicts instead of being dragged back. Order: `todo`, `in_progress`, `in_review`, `testing`, `done`. The command arguments are
 written with a hyphen (`in-progress`, `in-review`), the stored `delivery` with an underscore
 (`in_progress`, `in_review`). A story already at or past the target is left where it is and

@@ -41,7 +41,7 @@ test("the real fixture fails coverage when its reads stop reaching the reference
   Object.assign(entryOf(f, '`reeve story context'), { reads: ['value.story'], types: { 'value.story': 'object' }, may_be_empty: [] });
   const dropped = s.coverageProblems(rows, f).filter((p) => /^`reeve story context .*the reference's Read names/.test(p));
   assert.deepEqual(dropped.map((p) => p.match(/names (\S+),/)[1]), ['value.epic', 'value.initiative', 'value.required_decisions[]', 'value.blockers[]', 'value.comments[]', 'value.readiness', 'value.goals[]', 'value.goals[].goal', 'value.goals[].starts_on', 'value.goals[].ends_on', 'value.goals[].via', 'value.attachments[]', 'value.attachments[].id', 'value.attachments[].owner.item', 'value.attachments[].filename',
-    'value.story.links[]', 'value.story.links[].type', 'value.story.links[].direction', 'value.story.links[].label', 'value.story.links[].item', 'value.story.links[].item.key', 'value.story.links[].item.level', 'value.story.links[].item.title',
+    'value.story.links[]', 'value.story.links[].type', 'value.story.links[].direction', 'value.story.links[].label', 'value.story.links[].item', 'value.story.links[].item.key', 'value.story.links[].item.level', 'value.story.links[].item.kind', 'value.story.links[].item.title',
     'value.story.web_links[]', 'value.story.web_links[].id', 'value.story.web_links[].title', 'value.story.web_links[].url']);
   const grow = (start, extra) => rows.map((x) => (x.row.startsWith(start) ? { ...x, read: `${x.read}, ${extra}` } : x));
   assert.deepEqual(s.coverageProblems(grow('`reeve story context', '`value.links[]`'), fixture),
@@ -158,8 +158,10 @@ test('a fake whose link rm removes nothing is reported: the removed item link an
 test('a fake whose link rm drops a survivor is reported', (t) => {
   const results = brokenFake(t, "st.links = (st.links || []).filter((l) => !(l.from === from && l.type === type && l.to === to)); return st;", "st.links = (st.links || []).filter((l) => l.type !== type); return st;");
   const rm = results.find((r) => r.row.startsWith('`reeve link rm <KEY> follows'));
-  assert.equal(rm.problems.length, 2, rm.problems.join('\n'));
-  for (const p of rm.problems) assert.match(p, /^fake: no element of value\[\] has \{type: "relates_to", direction: "out", item\.key: "GRA-\d+"\}; fix /);
+  // the survivors it drops include the link to the initiative, whose null `kind` the fake then never answers
+  const problems = rm.problems.filter((p) => !/value\[\]\.item\.kind is /.test(p));
+  assert.equal(problems.length, 2, rm.problems.join('\n'));
+  for (const p of problems) assert.match(p, /^fake: no element of value\[\] has \{type: "relates_to", direction: "out", item\.key: "GRA-\d+"\}; fix /);
 });
 test('a fake that creates a plan again on a second apply is reported: a replay keeps keys, ids and ends, every created false', (t) => {
   // the plan's items are found again, but its item links are answered as new

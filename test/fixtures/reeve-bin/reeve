@@ -60,7 +60,9 @@
 // and one with another body is refused; an edit under the version read, which only a change raises; one default per
 // level. `initiative create` and `epic create` start the brief as the CLI and planner do: a brief flag given (an empty
 // one too) is the brief; else `--template <NAME>` names the level's template (an unknown name is a `validation`
-// error); else `--no-template` starts empty; else the level's default, when one is marked. A brief flag with
+// error); else `--no-template` starts empty; else the level's default, when one is marked. A linked story carries its `kind` (bug,
+// chore, story); an initiative or an epic, null. `template edit` with none of --name, --body and --body-file is a usage
+// error; `template rm` of an id that is not there answers ok; a member's template write says only an admin can change them. A brief flag with
 // `--template`, and `--template` with `--no-template`, are usage errors. A create replayed by its idempotency key is
 // answered its item whatever happened to the template since. A plan never applies one.
 // An item create's key is its level's (each level keeps its own keys, as the planner's tables do): a story, an epic
@@ -248,8 +250,14 @@ if (cmd === 'story ls') for (const n of ['limit', 'offset']) if (f[n] !== undefi
 // Sprint and goal ids are integers, a confidence one of three words and a verdict `<goal id>=<met|partly_met|missed>[:<note>]`:
 // clap's to check, so a malformed one is a usage error (exit 1) and reaches nothing.
 if ((cmd.startsWith('goal ') && cmd !== 'goal add') || (cmd === 'sprint show' && pos.length) || (cmd.startsWith('template ') && pos.length)) if (!/^\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);
+// A template id is an i64: 01 is template 1, and a number past i64 is clap's error.
+if (cmd.startsWith('template ') && pos.length) {
+  if (BigInt(pos[0]) > 9223372036854775807n) usage(`invalid value '${pos[0]}' for '<ID>': number too large to fit in target type`);
+  pos[0] = String(BigInt(pos[0]));
+}
 // A brief template's level is initiative or epic, and a create takes its body inline or from a file: clap's to check.
 if (f.level !== undefined && !['initiative', 'epic'].includes(f.level)) usage(`invalid value '${f.level}' for '--level <initiative|epic>': \`${f.level}\` is neither initiative nor epic (a story has no brief template)`);
+if (cmd === 'template edit' && !['name', 'body', 'body-file'].some((n) => n in f)) usage('the following required arguments were not provided:\n  <--name <NAME>|--body <BODY>|--body-file <PATH>>');
 if (cmd === 'template create' && !('body' in f) && !('body-file' in f)) usage('the following required arguments were not provided:\n  --body <BODY>');
 // An attachment id is a UUID: clap's to check.
 if (cmd === 'attachment get' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid UUID`);
@@ -396,7 +404,7 @@ const decision8 = { ...decision7, id: 8, title: 'Match by postcode', closed: { a
 const HORIZONS = ['Now', 'Next', 'Later', "Won't do"];
 const NOT_ALLOWED = 'nobody@example.com';
 const stories = {
-  'GRA-31': story('GRA-31', 'Retry failed matches', { epic: 'GRA-20', criteria: [{ text: 'A failed match is retried up to three times', done: false }, { text: 'The third failure is reported to the coordinator', done: false }] }),
+  'GRA-31': story('GRA-31', 'Retry failed matches', { kind: 'chore', epic: 'GRA-20', criteria: [{ text: 'A failed match is retried up to three times', done: false }, { text: 'The third failure is reported to the coordinator', done: false }] }),
   'GRA-32': story('GRA-32', 'Show match history', { epic: 'GRA-20' }),
   // Marked urgent (kb/ADR-0017): its own mark is its urgent source, so `story ls --urgent` lists it.
   'GRA-40': story('GRA-40', 'Matching crashes when a mentor has no timezone', { urgent_mark: { at: NOW, by: 'dan@example.com', reason: 'mentors cannot be matched', expires_at: '2026-11-03T09:00:00Z', active: true, done: false }, urgent_sources: [{ key: 'GRA-40', item: 'story' }] }),
@@ -552,7 +560,7 @@ const linksOf = (key, st = state) => (st.links || []).filter((l) => l.from === k
   .map((l) => {
     const out = l.from === key || l.type === 'relates_to';
     const other = anyItem(l.from === key ? l.to : l.from);
-    return { type: l.type, direction: out ? 'out' : 'in', label: LINK_LABELS[l.type][out ? 0 : 1], item: { key: other.key, level: kindOf(other), title: other.title } };
+    return { type: l.type, direction: out ? 'out' : 'in', label: LINK_LABELS[l.type][out ? 0 : 1], item: { key: other.key, level: kindOf(other), kind: other.kind ?? null, title: other.title } };
   })
   .sort((a, b) => (Object.keys(LINK_LABELS).indexOf(a.type) - Object.keys(LINK_LABELS).indexOf(b.type)) || ((a.direction === 'in') - (b.direction === 'in'))
     || byKeyNumber(a.item.key, b.item.key) || (a.item.key < b.item.key ? -1 : a.item.key > b.item.key ? 1 : 0));
@@ -577,17 +585,24 @@ const addWeb = (st, key, title, url) => {
   return { link, created: true, list };
 };
 const WEB_TITLE = "a web link's title must be 1 to 200 characters on one line, with no tab or other control character";
-const WEB_URL = "a web link's URL must start with http:// or https://, be at most 1000 characters and hold no user name or password";
+// One message per URL fault, naming only the rule broken (reeve-planning domain/web_link.rs).
+const WEB_NOT_WEB = "a web link's URL must start with http:// or https://";
+const WEB_INVALID = "a web link's URL is not a valid address: check it for spaces or typos";
+const WEB_CREDENTIALS = "a web link's URL must not hold a user name or password (the part before the @)";
+const WEB_TOO_LONG = "a web link's URL must be at most 1000 characters after URL encoding";
 const webSameUrl = (titled) => `this item already has a web link to that URL, titled ${JSON.stringify(titled)}: remove it first, then add it with the new title`;
 const SELF_LINK = 'an item cannot have an item link to itself';
 // The title as stored (trimmed), or null: 1 to 200 characters, none a control character or a line or paragraph separator.
 const webTitle = (raw) => { const t = raw.trim(); const n = [...t].length; return n >= 1 && n <= 200 && !/[\p{Cc}\u2028\u2029]/u.test(t) ? t : null; };
-// The URL as stored (the parser's serialisation), or null: http or https with a host, no user name or password, at
-// most 1 000 characters.
+// { url } as stored (the parser's serialisation), or { message } for the rule it breaks: http or https with a host, no
+// user name or password, at most 1 000 characters.
 const webUrl = (raw) => {
   let u;
-  try { u = new URL(raw.trim()); } catch { return null; }
-  return ['http:', 'https:'].includes(u.protocol) && u.hostname && !u.username && !u.password && [...u.href].length <= 1000 ? u.href : null;
+  try { u = new URL(raw.trim()); } catch { return { message: /^https?:\/\//i.test(raw.trim()) ? WEB_INVALID : WEB_NOT_WEB }; }
+  if (!['http:', 'https:'].includes(u.protocol)) return { message: WEB_NOT_WEB };
+  if (!u.hostname) return { message: WEB_INVALID };
+  if (u.username || u.password) return { message: WEB_CREDENTIALS };
+  return [...u.href].length > 1000 ? { message: WEB_TOO_LONG } : { url: u.href };
 };
 // Brief templates (handler/brief_templates.rs), kept in the run's state as the planner's BriefTemplateDto:
 // { id, level, name, body, is_default, version }. Names compare trimmed and lowercased; the list is initiative
@@ -615,7 +630,7 @@ const templateTaken = (there) => `the ${there.level} brief template #${there.id}
 // A template write: an admin's, decided on the state under its lock. `decide` changes the state it is given and
 // returns { value }, or { code, message, extra } for the planner's error; it never exits (the lock is held).
 const templateWrite = (decide) => {
-  if (!ADMIN) error('forbidden', 'forbidden');
+  if (!ADMIN) error('forbidden', 'only an admin can change brief templates');
   const r = withState(decide);
   if (r.code) error(r.code, r.message, r.extra);
   ok(r.value);
@@ -626,11 +641,11 @@ const NO_TEMPLATE = { code: 'not_found', message: 'not found' };
 // --no-template; else the level's default, when one is marked. A create replayed by its key is answered its item, so
 // a template that is gone by then refuses nothing; a key only another level used is not a replay, and is refused.
 const startingBrief = (level) => {
-  if ('brief' in f) return f.brief;
+  if ('brief' in f) return f.brief.trim() ? f.brief : ''; // a whitespace-only brief is stored as empty
   if (createKey(level) in state.creates) return '';
   if (f.template !== undefined) {
     const t = templateNamed(level, f.template);
-    return t ? t.body : error('validation', `no ${level} brief template is named ${JSON.stringify(f.template)}: \`reeve template ls --level ${level}\` lists them`);
+    return t ? t.body : error('validation', `no ${level} brief template is named ${JSON.stringify(f.template.trim())}: \`reeve template ls --level ${level}\` lists them`);
   }
   if (f['no-template']) return '';
   const d = templatesOf().find((t) => t.level === level && t.is_default);
@@ -924,7 +939,8 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const x = anyItem(p0);
     if ('url' in f) {
       const title = webTitle(f.title) ?? error('validation', WEB_TITLE);
-      const url = webUrl(f.url) ?? error('validation', WEB_URL);
+      const { url, message } = webUrl(f.url);
+      if (message) error('validation', message);
       const r = withState((st) => addWeb(st, x.key, title, url));
       ok(r.other === undefined ? r.list : error('validation', webSameUrl(r.other)));
     }
@@ -938,7 +954,7 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
   'link rm': () => {
     const x = anyItem(p0);
     if ('url' in f) {
-      const url = webUrl(f.url) || f.url.trim();
+      const url = webUrl(f.url).url || f.url.trim();
       ok(withState((st) => ((st.web ||= {})[x.key] = webLinksOf(x.key, st).filter((w) => w.url !== url))));
     }
     const type = LINK_NAMES[pos[1]];
@@ -1144,8 +1160,8 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     // As `WebLink::new`: the title is judged first and a bad one is reported alone; the URL only under a good title.
     const web = plan.web_links.map((w) => {
       const title = webTitle(w.title);
-      const url = title === null ? null : webUrl(w.url);
-      if (title === null) errors.push(`${webAt(w)}: ${WEB_TITLE}`); else if (url === null) errors.push(`${webAt(w)}: ${WEB_URL}`);
+      const { url = null, message } = title === null ? {} : webUrl(w.url);
+      if (title === null) errors.push(`${webAt(w)}: ${WEB_TITLE}`); else if (message) errors.push(`${webAt(w)}: ${message}`);
       pending.push([w.on, null, `${webAt(w)}: on ${q(w.on)}`]);
       return url === null ? null : { title, url };
     });
@@ -1259,10 +1275,9 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     Object.assign(cur, { name: t.name, body: t.body, version: cur.version + 1 });
     return { value: cur };
   }),
-  // DELETE /brief-templates/<id>: the answer is empty; removing the default leaves its level with none.
+  // DELETE /brief-templates/<id>: the answer is empty, also for an id that is not there; removing the default leaves its level with none.
   'template rm': () => templateWrite((st) => {
-    if (!templatesOf(st).some((t) => String(t.id) === p0)) return NO_TEMPLATE;
-    st.templates = st.templates.filter((t) => String(t.id) !== p0);
+    st.templates = templatesOf(st).filter((t) => String(t.id) !== p0);
     return { value: {} };
   }),
   // POST and DELETE /brief-templates/<id>/default: the mark moves to this template, or comes off it; the version stays.

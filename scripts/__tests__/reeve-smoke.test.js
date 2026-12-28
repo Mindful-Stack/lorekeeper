@@ -113,10 +113,15 @@ test('readPaths throws on a span it cannot classify and pins the real reference'
   for (const x of rows) assert.ok(s.readPaths(x.read).every((p) => p.startsWith('value')), x.row);
   const of = (prefix) => s.readPaths(rows.find((x) => x.row.startsWith(prefix)).read);
   assert.deepEqual(of('`reeve story context'), ['value', 'value.story', 'value.epic', 'value.initiative', 'value.required_decisions[]', 'value.blockers[]', 'value.comments[]', 'value.readiness', 'value.goals[]', 'value.goals[].goal', 'value.goals[].starts_on', 'value.goals[].ends_on', 'value.goals[].via', 'value.attachments[]', 'value.attachments[].id', 'value.attachments[].owner.item', 'value.attachments[].filename',
-    'value.story.links[]', 'value.story.links[].type', 'value.story.links[].direction', 'value.story.links[].label', 'value.story.links[].item', 'value.story.links[].item.key', 'value.story.links[].item.level', 'value.story.links[].item.title',
+    'value.story.links[]', 'value.story.links[].type', 'value.story.links[].direction', 'value.story.links[].label', 'value.story.links[].item', 'value.story.links[].item.key', 'value.story.links[].item.level', 'value.story.links[].item.kind', 'value.story.links[].item.title',
     'value.story.web_links[]', 'value.story.web_links[].id', 'value.story.web_links[].title', 'value.story.web_links[].url']);
   assert.deepEqual(of('`reeve link add <KEY> --url'), ['value[]', 'value[].id', 'value[].title', 'value[].url']);
   assert.deepEqual(of('`reeve attachment get'), ['value.path']);
+  // a linked item's kind is read where an item link is (GRA-884)
+  assert.ok(of('`reeve link ls').includes('value.links[].item.kind'));
+  assert.ok(of('`reeve link add <KEY> follows').includes('value[].item.kind'));
+  assert.ok(of('`reeve link rm <KEY> follows').includes('value[].item.kind'));
+  assert.ok(of('`reeve story show').includes('value.links[].item.kind'));
   assert.ok(of('`reeve sprint show <id>').includes('value.at_close.goals[]'));
   assert.ok(of('`reeve decision ls').includes('value[].closed.reason'));
   assert.ok(of('`reeve story ls').includes('value[].story.version'));

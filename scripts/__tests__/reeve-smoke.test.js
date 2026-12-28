@@ -192,10 +192,19 @@ test('refusalProblems accepts only exit 2 with a refused envelope naming the rea
   assert.deepEqual(s.refusalProblems('interactive_only', refused(1, 'interactive_only')), ['exit 1 with a refused envelope, expected 2']);
   assert.deepEqual(s.refusalProblems('interactive_only', ok({}), 'fix it'), ['outcome ok (exit 0), expected refused interactive_only; fix it']);
   assert.deepEqual(s.refusalProblems('interactive_only', { status: 1, stdout: '', stderr: 'error: unexpected argument\n' }), ['no JSON envelope on stdout (exit 1): error: unexpected argument']);
+  // a refusal case's `with` is judged as a check on reasons[] (GRA-570's epic_closed names its epic)
+  const closed = (epic) => ({ outcome: 'refused', reasons: [{ reason: 'epic_closed', epic }], overridable: false });
+  const want = [{ at: 'reasons[]', some: { reason: 'epic_closed', epic: '{{e}}' } }];
+  assert.deepEqual(s.checkProblems(closed('GRA-5'), want, { e: 'GRA-5' }), []);
+  assert.equal(s.checkProblems(closed('GRA-9'), want, { e: 'GRA-5' }).length, 1);
 });
 test('coverageProblems: a refusal case ends with --json and names its reason', () => {
   const fixture = { seed: [], entries: [], refusals: [{ argv: ['story', 'promise', 'GRA-1', '--clear'], reason: 'interactive_only' }, { argv: ['epic', 'promise', 'GRA-2', '--clear', '--json'] }] };
   assert.deepEqual(s.coverageProblems([], fixture), ['refusal 1 must end with --json', 'refusal 2 needs the reason it expects']);
+});
+test('coverageProblems: a refusal case\'s `with` names fields of its reason, never the reason itself', () => {
+  const fixture = { seed: [], entries: [], refusals: [{ argv: ['epic', 'close', 'E-1', '--json'], reason: 'epic_closed', with: { reason: 'epic_has_open_stories', epic: 'E-1' } }] };
+  assert.deepEqual(s.coverageProblems([], fixture), ['refusal 1: `with` must not set reason (the case\'s `reason` names it)']);
 });
 
 test('checkProblems: some, none and all on the elements of an array, their values bound from the scope', () => {
@@ -287,6 +296,18 @@ test('liveConfig skips without REEVE_SMOKE_SEED and lists what else a live run l
   // the seed alone decides skipping: the CLI's own variables in a developer shell are not a smoke run
   assert.match(s.liveConfig({ REEVE_REAL_BIN: 'reeve', REEVE_URL: 'u', REEVE_TOKEN: 't' }).skip, /REEVE_SMOKE_SEED is not set/);
   assert.match(s.liveConfig({ REEVE_TOKEN: 't', REEVE_SMOKE_SEED: '' }).skip, /REEVE_SMOKE_SEED is not set/);
+});
+test('a check can compare an array of scalars by the element itself ($)', () => {
+  const env = { outcome: 'ok', value: { moved: ['GRA-7', 'GRA-8'] } };
+  assert.deepEqual(s.checkProblems(env, [{ at: 'value.moved[]', some: { $: '{{k}}' } }], { k: 'GRA-8' }), []);
+  assert.deepEqual(s.checkProblems(env, [{ at: 'value.moved[]', some: { $: 'GRA-9' } }], {}), ['no element of value.moved[] has {$: "GRA-9"}']);
+});
+test('a check\'s run must name a run of its entry', () => {
+  const rows = [{ row: '`reeve story ls --epic <KEY> --json` / `reeve story ls --untriaged --json`', read: '`value[]`: `key`' }];
+  const entry = { row: rows[0].row, argv: ['story', 'ls', '--epic', 'GRA-1', '--json'], alternates: [['story', 'ls', '--untriaged', '--json']], reads: ['value[].key'], types: { 'value[].key': 'string' } };
+  const with_ = (run) => ({ seed: [], entries: [{ ...entry, checks: [{ at: 'value[]', some: { key: 'GRA-2' }, run }] }] });
+  assert.deepEqual(s.coverageProblems(rows, with_(1)), []);
+  assert.deepEqual(s.coverageProblems(rows, with_(2)), ['`reeve story ls --epic <KEY> --json` / `reeve story ls --untriaged --json`: checks[0]: run 2 names no run of the entry']);
 });
 
 test('checkProblems: criteria are judged on the one story that also has the key and version', () => {

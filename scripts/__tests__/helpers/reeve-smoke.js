@@ -225,6 +225,7 @@ function coverageProblems(rows, fixture) {
         if (c.at.endsWith('[]')) {
           if (!e.reads.some((r) => r === c.at || r.startsWith(`${c.at}.`))) problems.push(`${at}: ${c.at} names no array the entry reads`);
         } else if (!e.reads.some((r) => r.startsWith(`${c.at}.`))) problems.push(`${at}: ${c.at} names no object the entry reads a field of (an array's path ends in [])`);
+        if ('run' in c && (where !== 'checks' || !Number.isInteger(c.run) || c.run < 0 || c.run >= runsOf(e).length)) problems.push(`${at}: run ${JSON.stringify(c.run)} names no run of the entry`);
         if (kinds.length !== 1) problems.push(`${at} needs exactly one of ${CHECK_KINDS.join(', ')}`);
         else if (!c[kinds[0]] || typeof c[kinds[0]] !== 'object' || !Object.keys(c[kinds[0]]).length) problems.push(`${at}: ${kinds[0]} needs at least one field to compare`);
       });
@@ -235,6 +236,7 @@ function coverageProblems(rows, fixture) {
   (fixture.refusals || []).forEach((x, i) => {
     if (!Array.isArray(x.argv) || x.argv[x.argv.length - 1] !== '--json') problems.push(`refusal ${i + 1} must end with --json`);
     if (typeof x.reason !== 'string' || !x.reason) problems.push(`refusal ${i + 1} needs the reason it expects`);
+    if (x.with && 'reason' in x.with) problems.push(`refusal ${i + 1}: \`with\` must not set reason (the case's \`reason\` names it)`);
   });
   return problems;
 }
@@ -312,9 +314,11 @@ function checkProblems(env, checks, scope) {
   for (const c of checks || []) {
     const kind = CHECK_KINDS.find((k) => k in c);
     const want = Object.entries(c[kind]).map(([field, v]) => [field, typeof v === 'string' ? boundValue(v, own) : v]);
+    // `$` is the element itself, for an array of scalars (`value.moved[]`, a list of keys).
+    const fieldOf = (x, field) => (field === '$' ? x : valueAt(x, field));
     const shown = `{${want.map(([field, v]) => `${field}: ${JSON.stringify(v)}`).join(', ')}}`;
     const elements = valuesAt(env, c.at);
-    const hits = elements.filter((x) => want.every(([field, v]) => valueAt(x, field) === v)).length;
+    const hits = elements.filter((x) => want.every(([field, v]) => fieldOf(x, field) === v)).length;
     if (kind === 'some' && hits === 0) problems.push(`no element of ${c.at} has ${shown}`);
     if (kind === 'none' && hits > 0) problems.push(`${hits} element(s) of ${c.at} have ${shown}, expected none`);
     if (kind === 'all' && (hits !== elements.length || !elements.length)) problems.push(`${hits} of ${elements.length} element(s) of ${c.at} have ${shown}, expected every one of at least one`);
@@ -484,8 +488,10 @@ function runSmoke({ fixture, real, fake, scope, fakeScope = {}, expect = true, o
         try { return check(env, scopes[side]); } catch (e) { return [e.message]; }
       };
       const blame = (side) => (p) => (side === 'fake' ? `fake: ${p}; ${FIX_FAKE}` : `real: ${p}`);
-      if (!rp.length) problems.push(...contents('real', realEnv, (env, sc) => checkProblems(env, entry.checks, sc)).map(blame('real')));
-      if (fakeOk) problems.push(...contents('fake', fakeEnv, (env, sc) => checkProblems(env, entry.checks, sc)).map(blame('fake')));
+      // A check with `run` holds for that run only (0: argv, 1: the first alternate), for a form whose answer differs.
+      const checks = (entry.checks || []).filter((c) => c.run === undefined || c.run === j);
+      if (!rp.length) problems.push(...contents('real', realEnv, (env, sc) => checkProblems(env, checks, sc)).map(blame('real')));
+      if (fakeOk) problems.push(...contents('fake', fakeEnv, (env, sc) => checkProblems(env, checks, sc)).map(blame('fake')));
       if (entry.replay) {
         const [r2, f2] = [!rp.length && run(real, rArgv), fakeOk && run(fake, fArgv)];
         record(`${name}-replay`, { row: entry.row, real: r2 ? { argv: rArgv, ...r2 } : null, fake: f2 ? { argv: fArgv, ...f2 } : null });
@@ -512,8 +518,14 @@ function runSmoke({ fixture, real, fake, scope, fakeScope = {}, expect = true, o
     const f = run(fake, fArgv);
     record(`refusal-${String(i + 1).padStart(2, '0')}-${x.argv.slice(0, 2).join('-')}`, { refusal: x, real: { argv: rArgv, ...r }, fake: { argv: fArgv, ...f } });
     if (envelopeOf(r.stdout)) ran += 1;
-    problems.push(...refusalProblems(x.reason, r).map((p) => `real: ${p}`));
-    problems.push(...refusalProblems(x.reason, f, FIX_FAKE).map((p) => `fake: ${p}`));
+    // `with`: the refused reason carries these fields too (epic_closed names its epic), judged as a check is.
+    const carries = (res, side) => {
+      const p = refusalProblems(x.reason, res, side === 'fake' ? FIX_FAKE : '');
+      if (p.length || !x.with) return p;
+      try { return checkProblems(envelopeOf(res.stdout), [{ at: 'reasons[]', some: { ...x.with, reason: x.reason } }], scopes[side]).map((m) => (side === 'fake' ? `${m}; ${FIX_FAKE}` : m)); } catch (e) { return [e.message]; }
+    };
+    problems.push(...carries(r, 'real').map((p) => `real: ${p}`));
+    problems.push(...carries(f, 'fake').map((p) => `fake: ${p}`));
     results.push({ row, problems, ran });
   });
   return results;

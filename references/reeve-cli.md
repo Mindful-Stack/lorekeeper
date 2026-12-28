@@ -175,19 +175,23 @@ One exception: the comment that marks a duplicate, `Duplicate of <DUP>.` on item
 | `reeve initiative create --title <title> --horizon <bucket> --brief-file <brief file> [--owner <email>] [--target-month <YYYY-MM>] --idempotency-key <key> --json` | `value.key`, `value.version`; a bucket the planner does not have is a `validation` error; the brief file is the brief, so no brief template is applied (see *Brief templates*) |
 | `reeve initiative edit <KEY> [--brief-file <brief file>] [--owner <email>] [--target-month <YYYY-MM>] --version <n> --json` | `value.version` |
 | `reeve initiative discovery <KEY> --complete --version <n> --json` | `value.discovery_complete` |
-| `reeve epic show <KEY> --json` | `value.brief`, `.initiative`, `.discovery_complete`, `.promise` (null = none): `{fact, due, past}` (see *Promises*), `.version`, `.links[]`, `.web_links[]` (its item links and web links, as `reeve link ls` answers them) |
-| `reeve epic ls [--initiative <KEY>] --json` | `value[]`: `key`, `title`, `initiative` |
+| `reeve epic show <KEY> --json` | `value.brief`, `.initiative`, `.discovery_complete`, `.promise` (null = none): `{fact, due, past}` (see *Promises*), `.closed` (null = open): `{at, by, resolution, merged_into}` (see *Closing an epic*), `.version`, `.links[]`, `.web_links[]` (its item links and web links, as `reeve link ls` answers them) |
+| `reeve epic ls [--initiative <KEY>] --json` | `value[]`: `key`, `title`, `initiative`, `closed` (null, as every epic listed is open); open epics only, a closed one left out (see *Closing an epic*) |
+| `reeve epic ls [--initiative <KEY>] --all --json` | `value[]`: `key`, `title`, `initiative`, `closed` (null = open); open and closed epics (see *Closing an epic*) |
 | `reeve epic create --initiative <KEY> --title <title> --brief-file <brief file> --idempotency-key <key> --json` | `value.key`, `value.version`; the brief file is the brief, so no brief template is applied (see *Brief templates*) |
 | `reeve epic edit <KEY> --brief-file <brief file> --version <n> --json` | `value.version` |
 | `reeve epic discovery <KEY> --complete --version <n> --json` | `value.discovery_complete` |
+| `reeve epic close <KEY> --resolution completed\|dropped --json` | `value.epic.key`, `.version`, `.closed`: `{at, by, resolution, merged_into}`; `value.moved[]`, empty; refused while the epic holds a story that is not done, and once it is closed another way; closing it again the same way changes nothing (see *Closing an epic*) |
+| `reeve epic close <KEY> --into <EPIC> [--move-stories] --json` | `value.epic.key`, `.version`, `.closed`: `{at, by, resolution, merged_into}` (resolution merged, its merged_into the --into epic); `value.moved[]`, the stories not done that --move-stories moved into the --into epic (empty without it, or when there were none); refused as the other close is (see *Closing an epic*) |
+| `reeve epic reopen <KEY> --json` | `value.closed` (null), `.version`; reopening an open epic changes nothing (see *Closing an epic*) |
 | `reeve initiative findings <KEY> --json` / `reeve epic findings <KEY> --json` | `value[]`, `.finding`; empty when there are none (see *Findings*) |
 | `reeve story show <KEY> --json` | `value.key`, `.title`, `.kind`, `.epic` (null = untriaged), `.delivery`, `.owner` (null = none), `.criteria[]` (each `{text, done}`), `.version`, `.links[]` (each `{type, direction, label, item: {key, level, kind, title}}`) and `.web_links[]` (each `{id, title, url}`), both empty when there are none (see *Item links and web links*) |
 | `reeve story activity <KEY> [--limit <n>] --json` / `reeve epic activity <KEY> [--limit <n>] --json` / `reeve initiative activity <KEY> [--limit <n>] --json` | `value[]`: `id`, `at`, `actor`, `via`, `entity_type`, `entity_key`, `action`, `payload`, `text`; the item's activity entries, newest first, only those logged on that item's own key, so no rollup of its child stories or decisions (the limit is 1 to 500, default 50, otherwise a usage error, exit 1). at is UTC, via is interactive, automation or system, and the fields of payload depend on the action and may be missing on an old entry. text is what changed in words, as every client shows it ("marked urgent", "cleared the urgent mark"), ending " via <client>" for a write through an MCP client; quote it to the user as written, and read action and payload to judge what changed. Without the json flag the CLI prints when, who and text per entry, or no activity |
 | `reeve story ls --epic <KEY> --json` / `reeve story ls --untriaged --json` | `value[]`: `{story, readiness: {ready, reasons[]}}`; `story.key`, `.title`, `.kind`, `.delivery`, `.owner` (null = none), `.criteria[]`, `.version`. Untriaged: an item of any kind with no epic that is not done (kb/ADR-0018); it is not ready until placed or closed |
 | `reeve story similar <text> [--limit <n>] --json` | `value[]`: `{key, kind, title, epic, delivery, resolution}`, open stories and recently done ones with a like title (the text is 8 to 200 characters, the limit 1 to 10 with default 5; otherwise a validation error, exit 1); run it before filing or placing an item, to catch a duplicate |
 | `reeve story mv <KEY> <delivery> [--version <n>] [--resolution completed\|dropped] --json` | `value.delivery` (todo, in_progress, in_review, testing or done), `.resolution`, `.owner`; moving to done needs a resolution; --override is a person's (interactive tokens only), never passed by a skill. Skills move a story at the moments of work (*Moving stories*) and to close an item as dropped (a won't-do or duplicate) |
-| `reeve story create --epic <KEY> --title <title> --kind story\|bug\|chore --criterion <text> [--criterion <text> …] [--owner <email>] --idempotency-key <key> --json` | `value.key`; an owner who is not an allowed user is a `validation` error |
-| `reeve story edit <KEY> --version <n> [--epic <KEY>] [--kind story\|bug\|chore] [--owner <email>] --json` | `value.version`; an owner who is not an allowed user is a `validation` error |
+| `reeve story create --epic <KEY> --title <title> --kind story\|bug\|chore --criterion <text> [--criterion <text> …] [--owner <email>] --idempotency-key <key> --json` | `value.key`; an owner who is not an allowed user is a `validation` error; a closed epic is refused (see *Closing an epic*) |
+| `reeve story edit <KEY> --version <n> [--epic <KEY>] [--kind story\|bug\|chore] [--owner <email>] --json` | `value.version`; an owner who is not an allowed user is a `validation` error; moving the story into a closed epic is refused (see *Closing an epic*) |
 | `reeve story check <KEY> <N> … --version <n> --json` | `value.key`, `.criteria[]` (each `{text, done}`) and `.version`, the story as written, with the criteria at the 1-based positions given ticked; a position is the number printed before a criterion, or, in the JSON answer, the criterion's index in `.criteria[]` plus one (see *Ticking criteria*) |
 | `reeve story uncheck <KEY> <N> … --version <n> --json` | `value.key`, `.criteria[]` and `.version`, with the criteria at the positions given unticked |
 | `reeve apply <plan file> --json` | `value.items[]`: `name`, `item`, `key`, `created`; `value.decisions[]`: `name`, `id`, `created`; `value.blocks[]`: `story`, `blocked_by`, `created`; `value.links[]`: `from`, `from_level`, `type`, `to`, `to_level`, `created`; `value.web_links[]`: `on`, `level`, `id`, `title`, `url`, `created` (see *Plans*) |
@@ -234,7 +238,8 @@ when the user asks.
 its title would use (several words are searched as one phrase, case-insensitive) finds initiatives,
 epics and stories whose title, brief or description, or external reference contains them. A hit
 that covers what you were about to create is reused (say which key); show the hits you judged
-not to cover it. Run one or two searches, never one per word.
+not to cover it. Run one or two searches, never one per word. A hit carries no `closed`: read an epic
+hit with `reeve epic show <KEY> --json` before reusing it, and never reuse a closed one (see *Closing an epic*).
 
 `--item` names an initiative, an epic or a story by its key (a key says what it is); a decision,
 being numbered rather than keyed, takes `--decision <id>`. `--story <KEY>` is an older alias of
@@ -340,6 +345,50 @@ stories it completes and write the section first. The branch shows which story a
 belongs to, not that it completes it. Branches keep their type prefix and start the last segment
 with the main story's key in lower case (`feat/gra-596-new-structure-shell`), so the planner shows
 the pull request on that story.
+
+## Closing an epic
+
+An epic whose work is finished, given up or folded into another is closed, never deleted: it leaves `epic ls` (and
+the board and the planner's pickers) and keeps its stories, decisions and history, and `epic show`, `search` and
+`story context` still find it. A skill closes or reopens an epic only when the user asks for it (rule *The user
+decides* in each skill), with the resolution the user gave, and confirms first (*Confirmation*).
+
+- **How.** `--resolution completed` (its work is finished) or `dropped` (given up), or `--into <EPIC>` to merge it
+  (its work went into that epic; `closed.resolution` reads `merged`). Exactly one of `--resolution` and `--into` is
+  given, and `--move-stories` goes only with `--into`: anything else is a usage error (exit 1, nothing sent). A merge
+  into itself is a `validation` error. Fix the command; never retry it as it was.
+- **Open stories.** Only an epic whose stories are all done closes. Otherwise the close is refused
+  `epic_has_open_stories`, naming them: show them, and finish, drop or move them only as the user says, then close
+  again. A merge given `--move-stories` moves its stories that are not done into the `--into` epic instead and closes;
+  `value.moved[]` names them. Done stories stay in the closed epic.
+- **Repeats.** Closing an epic again the same way (the same resolution and `--into`) answers it unchanged, so a retry
+  is safe. Closing it another way is refused `epic_closed`: it has to be reopened first, which is the user's call. A
+  merge into a closed epic is refused `epic_closed`, naming that epic. A close and a reopen raise the epic's
+  `version`, so an `epic edit` holding the version read before them is a `conflict` (*Envelope and exit status*).
+- **Reopening.** `reeve epic reopen <KEY> --json` clears `closed` and lists the epic again; reopening an open epic
+  changes nothing. Stories a merge moved stay where they went.
+- **A closed epic takes no story.** `story create --epic` naming it, and `story edit --epic` moving a story into it,
+  are refused `epic_closed`; a story already in it stays editable. A create replayed by its idempotency key answers
+  the story it made, and an edit under a stale `--version` is a `conflict` first. Place the work in an open epic from
+  `epic ls`, or ask the user whether to reopen the closed one.
+- **A closed epic keeps its brief.** `epic edit --brief`/`--brief-file` changing its brief is refused `epic_closed`
+  (kb/ADR-0036 R7); the brief sent unchanged and a new `--title` are taken, and reopening makes the brief editable again.
+- **Plans.** A plan story that names a closed epic is refused `epic_closed` (*Plans*): ask the user for an open
+  epic for it, or whether to reopen the closed one.
+- **Reading closed epics.** `epic ls` lists open epics only, and so does the planner's MCP `list_epics`;
+  `epic ls --all` lists closed ones too, each with `closed` set. A closed epic is never a place to put work: list one
+  only as context, worded as *Wording the planner's answers* says. `closed.by` is the closer's email address; once
+  that person is erased (kb/ADR-0019) it holds a placeholder such as `erased-1@erased.invalid`, never null: show it
+  as given, and never name or contact anyone from it.
+
+Neither refusal can be overridden (`overridable` is false): never retry with `--override`.
+
+**Refusals** (exit 2), worded as:
+
+| `reason` | Words |
+|---|---|
+| `epic_has_open_stories` (with `stories`) | the epic has open stories: <stories>; finish or drop them, or merge with --into <EPIC> --move-stories |
+| `epic_closed` (with `epic`) | epic <epic> is closed; reopen it first. From `reeve apply`: a plan story names a closed epic; it is applied again under the same id once corrected |
 
 ## Other flags
 
@@ -456,7 +505,9 @@ the path reads standard input. The CLI also reads YAML; the skills write JSON.
   every problem at once: a `validation` error whose message lists them, separated by `; `. This
   apply wrote nothing. Show every problem; fix what is the plan's own mistake (a name, a reference,
   a field) and apply again under the same id, at most once; content the user gave (a title, a
-  horizon, a decider, a web link's title or URL) is the user's to correct, never yours.
+  horizon, a decider, a web link's title or URL) is the user's to correct, never yours. A plan
+  story naming a closed epic is refused `epic_closed` (exit 2) after that check: correct the plan
+  and apply it again under the same id (a story an earlier apply made is answered, not checked).
 - **Written piece by piece.** After the check each write commits on its own (the items, the
   decisions, the blockers, then each item link and each web link): a plan is not one transaction.
   A `validation` error that places each problem in the plan (`web link "Board" on "GRA-20": …`) is
@@ -944,6 +995,10 @@ check yet, readiness says "record in an unchecked repository"), `proposed_pr_ope
 superseded by <id>, re-point"), `not_found` "record not found".
 
 A decision's `reversibility` reads "one-way", "two-way" or, when null, "unclassified".
+
+An epic with `closed` set reads, after its key and title, "closed: completed", "closed: dropped" or "closed: merged
+into <closed.merged_into>" by `closed.resolution`, as the CLI's own line does; add "on 26 Dec 2026 by <closed.by>"
+(from `closed.at`) when the date or the person matters. An epic with `closed` null is open and says nothing about it.
 
 **Open** required decision: `closed` is null and `check.kind` is not `accepted`. A closed decision
 is never open, whatever its record; skills that list open decisions use this definition.

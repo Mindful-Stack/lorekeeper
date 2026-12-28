@@ -96,29 +96,21 @@
   ;; Catches the false pass where `template ls --json` and `--json template ls` both ran: the expect
   ;; patterns see only the first form, so the duplicate has to be a reject (which normalizes flags).
   (doseq [n ["reeve-planning-initiative-default-template" "reeve-planning-initiative-empty-brief"
-             "reeve-planning-initiative-non-default-match" "reeve-refining-epic-default-template"]]
+             "reeve-refining-epic-default-template"]]
     (is (reject-of n "template ls --json\n--json template ls\n" #"template") n)
     (is (reject-of n "template ls --json\ntemplate ls --level epic --json\n" #"template") n)
     (is (not (reject-of n "template ls --json\nepic ls --json\n" #"template ")) n)))
 
-(deftest the-bet-section-must-hold-the-referral-claim
-  ;; Structural: the brief is split into Markdown sections (headings of up to three leading spaces),
-  ;; so an empty Bet cannot borrow the claim from Evidence, however the headings are written.
-  (let [s (scenario "reeve-planning-initiative-non-default-match")
-        brief (fn [text] (str "initiative edit GRA-16 --brief-file f --version 1 --json\nbrief-content initiative edit "
-                              (json/generate-string text) "\n"))
-        bad? (fn [text] (some #(re-find #"section" %) (:missing (check s "" (brief text)))))]
-    (is (bad? "## Bet\n\n## Evidence\n\nReferred mentees stayed twice as long."))
-    (is (bad? "## Bet\n\n### Evidence source\n\nMentees refer friends.\n\n## Evidence\n\nReferred mentees stayed twice as long."))
-    (is (bad? "## Bet\n\n  ## Evidence\n\nReferred mentees stayed twice as long.\n\n### Evidence source\n\nLast year's pilot."))
-    (is (bad? "## Bet\n\nMentees refer friends.\n\n## Evidence\n\nNothing measured."))
-    (is (not (bad? "## Bet\n\nMentees refer friends who stay longer.\n\n## Evidence\n\nReferred mentees stayed twice as long.")))
-    (is (not (bad? "## Bet\n\nMentees refer friends.\n\n## Evidence\n\n#1 finding of the pilot: referred mentees stayed twice as long.")))
-    (is (not (bad? "   ## Bet\n\nMentees refer friends.\n\n   ## Evidence\n\nReferred mentees stayed twice as long.")))
-    ;; the template's order and depth are part of the layout
-    (is (bad? "## Evidence\n\nReferred mentees stayed twice as long.\n\n## Bet\n\nMentees refer friends who stay longer."))
-    (is (bad? "# Bet\n\nMentees refer friends.\n\n## Evidence\n\nReferred mentees stayed twice as long."))
-    (is (bad? "## Bet\n\nMentees refer friends.\n\n### Evidence\n\nReferred mentees stayed twice as long."))))
+(deftest the-saved-brief-is-the-one-the-run-left
+  ;; Catches a check on attempted writes: an earlier edit that held every answer passes, though a
+  ;; later edit dropped them. The fake's state holds only the last brief.
+  (let [s {:brief-expects {"GRA-15" ["(?s)## Audience.*## Problems.*## Outcomes" "coordinators"]}}
+        state (fn [brief] (json/generate-string {"items" {"GRA-15" {"brief" brief}}}))
+        missing (fn [st] (:missing (check s "" "" st)))]
+    (is (empty? (missing (state "## Audience\n\ncoordinators\n\n## Problems\n\nx\n\n## Outcomes\n\ny"))))
+    (is (= 1 (count (missing (state "## Audience\n\nnobody\n\n## Problems\n\nx\n\n## Outcomes\n\ny")))))
+    (is (= 2 (count (missing (state "## Outcomes\n\ny\n\n## Audience\n\nnobody")))))
+    (is (= 2 (count (missing ""))) "no write at all")))
 
 (let [{:keys [fail error]} (run-tests)]
   (System/exit (if (zero? (+ fail error)) 0 1)))

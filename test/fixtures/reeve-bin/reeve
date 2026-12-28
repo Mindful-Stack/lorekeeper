@@ -52,9 +52,8 @@
 // or (where the field is required) a null where a string goes is read as its text, as YAML reads any scalar.
 // Brief templates (Reeve CLI 0.9.0): `template ls [--level initiative|epic]`, `template show <ID>`, and an admin's
 // `template create|edit|rm|default`, kept in the state file; nothing is seeded, except under REEVE_FAKE_TEMPLATES=1 (GRA-916):
-// initiative templates Scenario (the default) and Bet, an epic template Outline (the default), initiative GRA-14 and epic
-// GRA-23 whose briefs are the default template's text, unfilled, GRA-15 with an empty brief and GRA-16 holding the text of
-// the non-default Bet. The fake stands for a member's token,
+// initiative templates Scenario (the default) and Bet, an epic template Outline (the default), and initiative GRA-14 and
+// epic GRA-23 whose briefs are the default template's text, unfilled. The fake stands for a member's token,
 // so the four writes answer `forbidden`, exit 2; REEVE_FAKE_ROLE=admin makes it an admin's (`auth status` says so) and
 // the writes follow the planner's rules (handler/brief_templates.rs): a name of 1 to 100 characters on one line, unique
 // at its level whatever its case; a body that is not blank; a create that is there with the same body changes nothing
@@ -75,15 +74,7 @@ const log = process.env.REEVE_FAKE_LOG;
 // Logged only once the call passed validation, so a malformed call never satisfies a log expectation.
 // `apply` logs the plan it read after its argv, as compact JSON, so a scenario can see what the plan carried.
 let logged = () => argv.join(' ');
-// An initiative or epic create/edit that passes `--brief-file` logs a second line, `brief-content <cmd> <JSON text>`, so a
-// scenario can see which headings the brief was laid out by (GRA-916). It starts with no command word, so no
-// `^<cmd> ` expectation or rejection sees it.
-let briefLine = null;
-const logCall = () => {
-  if (!log) return;
-  const flat = (t) => t.replace(/[\r\n\u2028\u2029\u0085]+/g, ' ');
-  fs.appendFileSync(log, flat(logged()) + '\n' + (briefLine ? flat(briefLine) + '\n' : ''));
-};
+const logCall = () => { if (log) fs.appendFileSync(log, logged().replace(/[\r\n\u2028\u2029\u0085]+/g, ' ') + '\n'); };
 
 // Per-run state next to the log: { next, creates: { <idempotency key>: <response value> } (an item create's under
 // `<level> <idempotency key>`, `createKey`),
@@ -93,7 +84,8 @@ const logCall = () => {
 const SEED_TEMPLATES = [
   { id: 1, level: 'initiative', name: 'Scenario', body: '## Audience\n\nWho this is for.\n\n## Problems\n\nWhat goes wrong today.\n\n## Outcomes\n\nWhat is true when it is done.\n', is_default: true, version: 1 },
   { id: 2, level: 'initiative', name: 'Bet', body: '## Bet\n\nWhat we think is true.\n\n## Evidence\n\nWhy.\n', is_default: false, version: 1 },
-  { id: 3, level: 'epic', name: 'Outline', body: '## Done looks like\n\nWhat a user can do.\n\n## Boundaries\n\nWhat is out.\n', is_default: true, version: 1 },
+  // Its placeholder says "decided", so an unfilled brief draws brief_cites_without_decision from template text alone.
+  { id: 3, level: 'epic', name: 'Outline', body: '## Done looks like\n\nWhat a user can do.\n\n## Boundaries\n\nWhat is out.\n\n## Decisions\n\nWhat was decided, and where it is recorded.\n', is_default: true, version: 1 },
 ];
 const freshState = () => ({ next: 100, creates: {}, ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { templates: JSON.parse(JSON.stringify(SEED_TEMPLATES)), next_template: SEED_TEMPLATES.length } : {}) });
 function withState(fn) {
@@ -280,7 +272,6 @@ const readText = (file) => {
   try { return fs.readFileSync(file === '-' ? 0 : file, 'utf8'); } catch (e) { return error('internal', `reading ${file}: ${e.message}`); }
 };
 for (const name of ['brief', 'description', 'body']) if (f[`${name}-file`] !== undefined) f[name] = readText(f[`${name}-file`]);
-if (/^(?:initiative|epic) (?:create|edit)$/.test(cmd) && f['brief-file'] !== undefined) briefLine = `brief-content ${cmd} ${JSON.stringify(f.brief)}`;
 // The CLI parses the plan into the wire type before sending it (crates/reeve-protocol/src/plan.rs, serde over YAML),
 // so what does not fit is its own `internal` error and is never sent. Per field: 'string' is required, 'string?' may
 // be left out or null, 'strings' is a list of strings (an empty list when left out, never null), 'date?' an optional
@@ -384,8 +375,8 @@ const initiatives = {
   'GRA-13': initiative('GRA-13', 'Mentor onboarding', { brief: 'New mentors get started without help.', horizon: 'Now', owner: 'sam@example.com' }),
   // REEVE_FAKE_TEMPLATES=1: an initiative whose brief is the default template's text, nothing filled in.
   ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { 'GRA-14': initiative('GRA-14', 'Mentor feedback loop', { brief: SEED_TEMPLATES[0].body, horizon: 'Next', owner: 'dan@example.com' }) } : {}),
-  // GRA-15: an empty brief (the default applies); GRA-16: the text of Bet, a template that is not the default (its layout stays).
-  ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { 'GRA-15': initiative('GRA-15', 'Mentor exit interviews', { horizon: 'Next', owner: 'dan@example.com' }), 'GRA-16': initiative('GRA-16', 'Mentee referrals', { brief: SEED_TEMPLATES[1].body, horizon: 'Later', owner: 'dan@example.com' }) } : {}),
+  // An empty brief: the level's default brief template applies, or Lorekeeper's layout when there is none.
+  'GRA-15': initiative('GRA-15', 'Mentor exit interviews', { horizon: 'Next', owner: 'dan@example.com' }),
 };
 const epics = {
   'GRA-20': epic('GRA-20', 'Matching queue', { brief: 'Match mentors through a queue.', initiative: 'GRA-12', version: 2 }),

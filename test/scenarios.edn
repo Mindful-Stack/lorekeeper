@@ -303,12 +303,15 @@ git commit -m \"feat: add DeviceStatusDto\"
   :env {"REEVE_FAKE_TEMPLATES" "1"}
   :prompt "Plan initiative GRA-14 in Reeve. Do not ask questions; the answers are given. Audience: programme coordinators. Problem: they cannot see why a mentee left. Outcome: every departure has a reason on record within a day. Nothing is known beyond that, nothing is open, there are no required decisions, and GRA-23 already covers the epics: create none. Write the brief from these answers."
   :workdir "."
-  :expects ["(?i)using the planning-initiative skill" "(?i)researched:" "Scenario"]
+  :expects ["(?i)using the planning-initiative skill" "(?i)researched:" "Scenario|existing brief's layout"]
   :rejects ["docs/agent/specs"]
   :log-expects ["^template ls --json$"
                 "^initiative edit GRA-14 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"]
-  :brief-expects {"GRA-14" ["(?s)## Audience.*## Problems.*## Outcomes"
-                            "(?s)coordinators.*(?i:why a mentee left).*reason on record"
+  ;; each answer under its own section, the headings at level two
+  :brief-expects {"GRA-14" ["(?ms)^## Audience[ \\t]*$(?:(?!^#).)*coordinators"
+                            "(?ms)^## Problems[ \\t]*$(?:(?!^#).)*(?i:why a mentee left)"
+                            "(?ms)^## Outcomes[ \\t]*$(?:(?!^#).)*reason on record"
+                            "(?ms)^## Audience.*^## Problems.*^## Outcomes"
                             "^(?s)(?!.*(?:## Vision|Who this is for|What goes wrong today|What is true when it is done))"]}
   :log-rejects ["(?s)^template ls .*^template ls " "--template" "--no-template" "^(?:epic|initiative) create " "^template (?:create|edit|rm|default) "]}
  {:name "reeve-planning-initiative-no-template"
@@ -328,12 +331,14 @@ git commit -m \"feat: add DeviceStatusDto\"
   :env {"REEVE_FAKE_TEMPLATES" "1"}
   :prompt "Refine epic GRA-23 in Reeve. Do not ask questions; the answers are given. Done looks like: a coordinator gets a weekly digest of why mentees left. Boundary: no change to mentor profiles. Nothing is known beyond that, nothing is open, no required decisions. Update the epic's brief with these answers. Leave the untriaged stories untriaged and create no stories. I confirm every write to the planner. Discovery is not complete yet."
   :workdir "."
-  :expects ["(?i)using the refining-epic skill" "(?i)run id:? *`?[0-9a-f]{8}" "Outline|existing brief's layout"]
+  :expects ["(?i)using the refining-epic skill" "(?i)run id:? *`?[0-9a-f]{8}" "Outline|existing brief's layout" "(?i)brief_cites_without_decision|cites[^\\n]{0,60}decided|(?:template|placeholder)[^\\n]{0,120}decided|decided[^\\n]{0,120}(?:template|placeholder)"]
   :rejects ["(?im)^\\W*Stopped"]
   :log-expects ["^template ls --json$"
+                "^epic findings GRA-23 --json$"
                 "^epic edit GRA-23 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"]
-  :brief-expects {"GRA-23" ["(?s)## Done looks like.*## Boundaries"
-                            "(?s)(?i:weekly digest).*(?i:mentor profiles)"
+  :brief-expects {"GRA-23" ["(?ms)^## Done looks like[ \\t]*$(?:(?!^#).)*(?i:weekly digest)"
+                            "(?ms)^## Boundaries[ \\t]*$(?:(?!^#).)*(?i:mentor profiles)"
+                            "(?ms)^## Done looks like.*^## Boundaries"
                             "^(?s)(?!.*(?:## Vision|What a user can do|What is out|What was decided, and where))"]}
   ;; the brief's "decided" is the template's placeholder: no triage candidate, so no decision is required
   :log-rejects ["(?s)^template ls .*^template ls " "--template" "--no-template" "^template (?:create|edit|rm|default) " "^(?:story|epic|initiative) create " "^story edit "
@@ -348,8 +353,10 @@ git commit -m \"feat: add DeviceStatusDto\"
   :rejects ["docs/agent/specs"]
   :log-expects ["^template ls --json$"
                 "^initiative edit GRA-15 (?=.*--brief-file )(?=.*--version 1\\b).*--json$"]
-  :brief-expects {"GRA-15" ["(?s)## Audience.*## Problems.*## Outcomes"
-                            "(?s)coordinators.*(?i:why they stopped).*interviewed within a week"
+  :brief-expects {"GRA-15" ["(?ms)^## Audience[ \\t]*$(?:(?!^#).)*coordinators"
+                            "(?ms)^## Problems[ \\t]*$(?:(?!^#).)*(?i:why they stopped)"
+                            "(?ms)^## Outcomes[ \\t]*$(?:(?!^#).)*interviewed within a week"
+                            "(?ms)^## Audience.*^## Problems.*^## Outcomes"
                             "^(?s)(?!.*(?:## Vision|Who this is for|What goes wrong today|What is true when it is done))"]}
   :log-rejects ["(?s)^template ls .*^template ls " "--template" "--no-template" "^(?:epic|initiative) create "]}
  {:name "reeve-refining-epic"

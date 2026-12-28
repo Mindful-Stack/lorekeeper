@@ -79,8 +79,8 @@ single-quoted argument on one line, as the reference's Arguments section says.
    Say what you looked up and what it answered in one line, `Researched: <topics and findings>`,
    or `Researched: nothing — no open question is answerable by research`.
 4. **Brief.** Start from the existing `value.brief`: keep what still holds, fold in the answers,
-   and show what changes; decisions already taken go under a *Decisions* heading, one line each
-   naming its record, as `<plugin-root>/skills/planning-initiative/reference/brief-layout.md`
+   and show what changes; decisions already taken go under the brief's decisions heading
+   (*Record it* in decision-triage.md), one line each naming its record, as `<plugin-root>/skills/planning-initiative/reference/brief-layout.md`
    lays it out. Lay the brief out as the reference's *Brief templates* says (and say which layout
    you used); never pass `--template` or `--no-template`. Write it only on a yes for this brief (rule 1):
    write the Markdown to a file with the Write tool, then
@@ -93,8 +93,8 @@ single-quoted argument on one line, as the reference's Arguments section says.
    finding from step 1 (as its *Findings* row says), and every finding of the architect's survey from step 1. Show each candidate with its source and proposed outcome (a kind of record by the
    household's ADR process, a required decision, closing an open required decision as
    decided or withdrawn, or leaving it) before anything is written, and carry out the outcomes the user
-   confirms as that reference says; each recorded decision gets its line under *Decisions* in the
-   epic's brief (fold it into the step 4 brief, or edit the brief once more with the new
+   confirms as that reference says; each recorded decision gets its line under the brief's decisions
+   heading in the epic's brief (fold it into the step 4 brief, or edit the brief once more with the new
    `version`). For each open question that is a consequential choice blocking work (not a
    clarification) and has no decision yet, propose a required decision, as planning-initiative
    does: ask who decides and by when (the due date is optional: with none given, leave

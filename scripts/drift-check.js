@@ -201,6 +201,13 @@ function codePart(line, ext) {
     return isWholeComment(line, ext) ? '' : scanLine(line, ext).code;
 }
 
+// The comment on a line: the whole line for a comment line, else what follows its code.
+function commentPart(line, ext) {
+    if (isWholeComment(line, ext)) return line;
+    const { code, comment } = scanLine(line, ext);
+    return comment ? line.slice(code.length) : '';
+}
+
 // Splits a unified diff into { path: { hunks: [[newStart, newLen]], added, removed } }. Paths
 // are the new side; a deleted file is keyed on its old path and flagged `deleted`, so the
 // symbols it took with it still count as removed.
@@ -354,6 +361,8 @@ function resolveExclusions(root, env = process.env) {
         adr.push(homes.localHomes[0].dir);
         if (homes.sharedHome) adr.push(homes.sharedHome);
         if (homes.sharedRoot) kb.push(homes.sharedRoot);
+        // A checkout that is its own knowledge base: its knowledge nodes are living docs.
+        if (homes.sharedRoot && realLoose(homes.sharedRoot) === realLoose(root)) docRoots.push('knowledge');
     }
     const prefixes = (dirs) => [...new Set(dirs.map((d) => inside(root, d)).filter((p) => p !== null))].sort();
     return { adr: prefixes(adr), kb: prefixes(kb), docRoots };
@@ -548,8 +557,11 @@ function gather(repoArg, opts = {}) {
     // Candidates come from removed code, minus comments; prose the branch removed or added
     // (a doc, an ADR, a comment) neither seeds a candidate nor hides one.
     // A renamed file's removed lines are read as its old path, its added lines as its new one.
-    const code = (side) => own.flatMap(([p, d]) => {
-        const ext = extOf(side === 'removed' && d.oldPath ? d.oldPath : p);
+    // Each side is excluded by its own path, so a rename across the boundary keeps the side outside it.
+    const code = (side) => Object.entries(diff).flatMap(([p, d]) => {
+        const src = side === 'removed' && d.oldPath ? d.oldPath : p;
+        if (isExcluded(src, exclusions)) return [];
+        const ext = extOf(src);
         return CODE_EXTS.has(ext) ? d[side].map((l) => codePart(l, ext)) : [];
     });
     const allCands = [...vanishedCandidates(code('removed'), code('added'))].sort();
@@ -568,17 +580,21 @@ function gather(repoArg, opts = {}) {
         if (prose.length) vanished[w] = prose;
     }
 
-    // A removed path is named by its full path, or by its file name as a whole word unless the
-    // name is so generic (README.md, index.ts) that it names many files. Prose is a living doc's
-    // line or a comment line in code; one search for every name.
+    // A removed path is named by its full path, by a relative Markdown link that resolves to it, or
+    // by its file name as a whole word unless the name is so generic (README.md, index.ts) that it
+    // names many files. Prose is a living doc's line or a code line's comment; one search for every name.
     const gonePaths = oldPaths.filter((p) => !isExcluded(p, exclusions));
     const pathHits = grepWords(root, new Set(gonePaths.map((p) => path.posix.basename(p))), [...living, ...codeFiles]);
     for (const old of gonePaths) {
         const name = path.posix.basename(old);
         const named = (re) => new RegExp(`(?<![\\w./-])${re}(?![\\w-])`);
         const res = [named(escapeRe(old)), ...(isGenericName(name) ? [] : [named(escapeRe(name))])];
-        const hits = (pathHits.get(name) || []).filter(([p, , t]) => res.some((re) => re.test(t))
-            && (!CODE_EXTS.has(extOf(p)) || isComment(t, extOf(p))));
+        const links = (p, t) => [...t.matchAll(/\]\(([^)\s#]+)/g)]
+            .some(([, to]) => !/^[a-z][a-z0-9+.-]*:/i.test(to) && path.posix.normalize(path.posix.join(path.posix.dirname(p), to)) === old);
+        const hits = (pathHits.get(name) || []).filter(([p, , t]) => {
+            const prose = CODE_EXTS.has(extOf(p)) ? commentPart(t, extOf(p)) : t;
+            return res.some((re) => re.test(prose)) || links(p, prose);
+        });
         if (hits.length) vanished[`path:${old}`] = hits;
     }
 

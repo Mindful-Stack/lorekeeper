@@ -947,6 +947,56 @@ test('gather: a removed path is named by whole paths only, in docs and in code c
     assert.deepEqual(hits.map(([p, n]) => `${p}:${n}`), ['src/main.js:1']);
 }));
 
+test('gather: a relative Markdown link names the removed path it resolves to', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'config/settings.json': '{}\n',
+        'README.md': 'See [config](./config/settings.json).\n',
+        'docs/guide.md': 'See [config](../config/settings.json) and [old](../config/settings.json.bak).\n',
+        'docs/other.md': 'See [config](./config/settings.json), which is docs/config.\n',
+    });
+    sh(r, 'rm', '-q', 'config/settings.json');
+    const hits = gather(r).vanished['path:config/settings.json'] || [];
+    assert.deepEqual(hits.map(([p, n]) => `${p}:${n}`).sort(), ['README.md:1', 'docs/guide.md:1']);
+}));
+
+test('gather: a rename across the exclusion boundary judges each side by its own path', () => withTmp((tmp) => {
+    const body = Array.from({ length: 20 }, (_, i) => `export const keep${i} = ${i};\n`).join('');
+    const r = repoWith(tmp, {
+        '.lorekeeper/config.json': JSON.stringify({ knowledgeBasePath: 'handbook' }),
+        'src/example.js': `class LegacyPolicy {}\n${body}`,
+        'handbook/knowledge/kb.js': `class KbThing {}\n${body}`,
+        'README.md': 'Uses LegacyPolicy and KbThing.\n',
+    }, 'solo');
+    sh(r, 'mv', 'src/example.js', 'handbook/knowledge/example.js');
+    write(r, 'handbook/knowledge/example.js', body);
+    sh(r, 'mv', 'handbook/knowledge/kb.js', 'src/kb.js');
+    write(r, 'src/kb.js', body);
+    sh(r, 'add', '-A');
+    sh(r, 'commit', '-qm', 'move');
+    const b = gather(r);
+    assert.deepEqual((b.vanished.LegacyPolicy || []).map(([p]) => p), ['README.md'], 'code removed on its way into the KB still counts');
+    assert.equal(b.vanished.KbThing, undefined, 'lines removed from the KB seed nothing');
+}));
+
+test('gather: in a standalone knowledge base, its knowledge nodes are living docs', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        '.lorekeeper/config.json': JSON.stringify({ knowledgeBasePath: '.' }),
+        'src/a.js': 'function LegacyPolicy() {}\nLegacyPolicy();\n',
+        'knowledge/domain/notes.md': 'Plans run LegacyPolicy.\n',
+    }, 'solo');
+    write(r, 'src/a.js', 'function NewPolicy() {}\nNewPolicy();\n');
+    assert.deepEqual((gather(r).vanished.LegacyPolicy || []).map(([p]) => p), ['knowledge/domain/notes.md']);
+}));
+
+test('gather: a removed path in a code line counts only in its comment', () => withTmp((tmp) => {
+    const r = repoWith(tmp, {
+        'src/legacy.js': 'export const a = 1;\n',
+        'src/main.js': 'const filename = "src/legacy.js"; // reload on save\n',
+    });
+    sh(r, 'rm', '-q', 'src/legacy.js');
+    assert.equal(gather(r).vanished['path:src/legacy.js'], undefined);
+}));
+
 // ---------------------------------------------------- the skill and its wiring
 
 function read(...p) {

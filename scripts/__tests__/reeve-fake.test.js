@@ -965,6 +965,36 @@ test('blocked_by is owner-scoped: same-owner active blocker and a testing blocke
   runIn(log, ['story', 'mv', 'GRA-46', 'testing', '--json']);
   assert.deepEqual(blockedBy('GRA-45'), [], 'testing blocker');
 });
+test('story, epic and initiative activity answer the item\'s entries newest first and check --limit and the key', () => {
+  for (const [level, key] of [['story', 'GRA-31'], ['epic', 'GRA-20'], ['initiative', 'GRA-12']]) {
+    const rows = run([level, 'activity', key, '--json']).envelope.value;
+    assert.ok(rows.length > 0, `${level} has entries`);
+    for (const e of rows) for (const k of ['id', 'at', 'actor', 'via', 'entity_type', 'entity_key', 'action', 'payload', 'text']) assert.ok(k in e, `${level} ${k}`);
+    assert.ok(rows.every((e) => ['interactive', 'automation', 'system'].includes(e.via)), `${level} via`);
+    assert.ok(rows.every((e) => typeof e.text === 'string' && e.text), `${level} text: the entry in words`);
+    assert.ok(rows.every((e) => e.entity_type === level && e.entity_key === key), level);
+    assert.deepEqual(rows.map((e) => e.at), [...rows.map((e) => e.at)].sort().reverse(), 'newest first');
+    assert.deepEqual(run([level, 'activity', key, '--limit', '1', '--json']).envelope.value, rows.slice(0, 1), 'the limit keeps the newest row');
+    assert.equal(run([level, 'activity', 'GRA-999', '--json']).envelope.code, 'not_found');
+  }
+  for (const v of ['0', '501', '1.0', 'x']) {
+    const bad = run(['story', 'activity', 'GRA-31', '--limit', v, '--json']);
+    assert.deepEqual([bad.status, bad.envelope, bad.log], [1, null, ''], v);
+  }
+  const lower = run(['story', 'activity', 'gra-31', '--json']);
+  assert.deepEqual([lower.status, lower.envelope, lower.log], [1, null, ''], 'a lowercase key is a usage error and is not logged');
+});
+test('story activity applies the default limit of 50 to a long history', () => {
+  assert.equal(run(['story', 'activity', 'GRA-31', '--json']).envelope.value.length, 50);
+  assert.equal(run(['story', 'activity', 'GRA-31', '--limit', '500', '--json']).envelope.value.length, 60);
+});
+test('activity is looked up at its own level: OLD-1 names the epic, and the story migrated from OLD-1', () => {
+  const env = { REEVE_FAKE_COLLISION: '1' };
+  const log = freshLog();
+  assert.equal(runIn(log, ['story', 'activity', 'OLD-1', '--json'], env).envelope.value[0].entity_key, 'GRA-49');
+  assert.equal(runIn(log, ['epic', 'activity', 'OLD-1', '--json'], env).envelope.value[0].entity_key, 'OLD-1');
+  assert.equal(runIn(log, ['initiative', 'activity', 'GRA-20', '--json']).envelope.code, 'not_found', 'an epic is not an initiative');
+});
 test('story show answers one story with its version, delivery, owner and criteria; an unknown key is not_found', () => {
   const r = run(['story', 'show', 'GRA-31', '--json']);
   assert.equal(r.status, 0);

@@ -124,10 +124,14 @@ const words = argv.filter((a) => a !== '--json');
 
 const DISCOVERY = { pos: 1, val: ['version'], bool: ['complete', 'reopen'], req: ['version'] };
 const PROMISE = { pos: 1, val: ['on', 'to'], bool: ['clear'] };
+const ACTIVITY = { pos: 1, val: ['limit'] };
 const SPEC = {
   'auth status': { pos: 0 },
   'story context': { pos: 1 },
   'story show': { pos: 1 },
+  'story activity': ACTIVITY,
+  'epic activity': ACTIVITY,
+  'initiative activity': ACTIVITY,
   'story similar': { pos: 1, variadic: true, val: ['limit'] },
   'story ls': { pos: 0, val: ['epic', 'owner', 'delivery', 'label', 'goal', 'text', 'kind', 'initiative', 'sort', 'promised', 'limit', 'offset'], bool: ['untriaged', 'ready', 'mine', 'urgent', 'open'] },
   'story create': { pos: 0, val: ['idempotency-key', 'title', 'kind', 'epic', 'description', 'description-file', 'owner', 'external-ref'], rep: ['criterion', 'label'], req: ['idempotency-key', 'title'] },
@@ -235,7 +239,7 @@ if (cmd === 'link add' || cmd === 'link rm') {
 // an external reference, `^[A-Z][A-Z0-9]*-[0-9]+$`. clap parses them, so anything else is a usage error and reaches
 // nothing.
 const KEY_REF = /^[A-Z][A-Z0-9]*-[0-9]+$/;
-if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock') {
+if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock' || cmd.endsWith(' activity')) {
   for (const [value, where] of [[pos[0], '<KEY>'], [pos[2], '[OTHER]'], [f.by, '--by <BY>']]) {
     if (value !== undefined && !KEY_REF.test(value)) usage(`invalid value '${value}' for '${where}': invalid key: ${value}`);
   }
@@ -247,6 +251,8 @@ if (f.due && !/^\d{4}-\d{2}-\d{2}$/.test(f.due)) usage(`invalid value '${f.due}'
 if (f.ends && !/^\d{4}-\d{2}-\d{2}$/.test(f.ends)) usage(`invalid value '${f.ends}' for '--ends <ENDS>'`);
 // `story ls --limit` and `--offset` are u32 in the real CLI: a whole number up to 4294967295, or a usage error.
 if (cmd === 'story ls') for (const n of ['limit', 'offset']) if (f[n] !== undefined && (!/^\+?\d+$/.test(f[n]) || Number(f[n]) > 4294967295)) usage(`invalid value '${f[n]}' for '--${n} <${n.toUpperCase()}>'`);
+// `<level> activity --limit` is 1..=500 in the real CLI: clap's to check, so it fails before the call is logged.
+if (cmd.endsWith(' activity') && f.limit !== undefined && (!/^\+?\d+$/.test(f.limit) || Number(f.limit) < 1 || Number(f.limit) > 500)) usage(`invalid value '${f.limit}' for '--limit <LIMIT>': ${f.limit} is not in 1..=500`);
 // Sprint and goal ids are integers, a confidence one of three words and a verdict `<goal id>=<met|partly_met|missed>[:<note>]`:
 // clap's to check, so a malformed one is a usage error (exit 1) and reaches nothing.
 if ((cmd.startsWith('goal ') && cmd !== 'goal add') || (cmd === 'sprint show' && pos.length) || (cmd.startsWith('template ') && pos.length)) if (!/^\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);
@@ -885,6 +891,21 @@ const promisedMatches = (which, p) => {
 };
 const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
 
+// An item's activity feed (reeve-protocol ActivityEntryDto rows, the server's words in `text`), newest first, canned: its creation, then edits
+// (GRA-31 has 60 entries, so the default of 50 cuts; another seeded item 3, an item this run made 1). No skill reads
+// activity, so the fake's writes append nothing. The key is looked up at the requested level only, as the real CLI does.
+const activityOf = (entityType) => {
+  const item = resolveRef(p0, entityType) || error('not_found', `no ${entityType} ${p0}`);
+  const n = f.limit === undefined ? 50 : Number(f.limit);
+  const count = item.key === 'GRA-31' ? 60 : [stories, epics, initiatives].some((t) => item.key in t) ? 3 : 1;
+  const created = entityType === 'story' ? { title: item.title, kind: item.kind } : { title: item.title };
+  const edited = entityType === 'initiative' ? {} : { fields: ['title'] };
+  return Array.from({ length: count }, (_, k) => count - k).map((i) => ({
+    id: i, at: new Date(Date.parse('2026-10-19T16:45:00Z') + (i - 1) * 60000).toISOString().replace('.000', ''), actor: 'dan@example.com', via: 'interactive', entity_type: entityType, entity_key: item.key,
+    action: i === 1 ? 'created' : 'edited', payload: i === 1 ? created : edited, text: i === 1 ? `created ${entityType} ${item.key}` : 'changed the title',
+  })).slice(0, n);
+};
+
 ({
   // REEVE_FAKE_CLI_CURRENT / REEVE_FAKE_CLI_SERVER set the two builds (40 hex characters); unset, both are null.
   'auth status': () => ok({ url: 'http://127.0.0.1:7474', token_from_env: false, email: 'dan@example.com', role: ADMIN ? 'admin' : 'member', token_kind: 'interactive', cli: { current: process.env.REEVE_FAKE_CLI_CURRENT || null, server: process.env.REEVE_FAKE_CLI_SERVER || null } }),
@@ -928,6 +949,10 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const served = servedBy(s).map(({ goal: g, via }) => ({ goal: g, starts_on: sp.starts_on, ends_on: sp.ends_on, via }));
     ok({ story: withLinks(withGoals(withPromise(s))), epic: e, initiative: i, required_decisions: required, blockers: blockedByOf(s).map((k) => { const b = storyOf(k); return { key: k, title: b.title, delivery: b.delivery, owner: b.owner ?? null }; }), comments: [comment(1, 'sam@example.com', 'Coordinators want to see every retry.', { on_story: s.key }), ...thread({ on_story: s.key })], readiness: readinessOf(s), goals: served, attachments: attachmentsOf(s) });
   },
+  // GET /<level>/<key> then GET /activity?entity_type&entity_key&limit: the item's ActivityEntryDto rows, newest first; --limit 1 to 500 (default 50).
+  'story activity': () => ok(activityOf('story')),
+  'epic activity': () => ok(activityOf('epic')),
+  'initiative activity': () => ok(activityOf('initiative')),
   'story show': () => ok(withLinks(withGoals(withPromise(find(stories, p0))))),
   // POST and DELETE /stories/<key>/blocks: the answer is empty; a block that is there, or one that is not, changes nothing.
   'story block': () => { const s = storyNamed(p0); const b = storyNamed(f.by); if (!s.blocked_by.includes(b.key)) save({ ...s, blocked_by: [...s.blocked_by, b.key] }); ok({}); },

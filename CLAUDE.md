@@ -121,9 +121,8 @@ The version field appears in four manifests — the release PR keeps them in syn
 
 - After a release PR merges, tag the merge commit `vX.Y.Z` and publish a GitHub release.
 - The release notes open with **Gate-relevant changes**: any change to `verdict`, `select --json`, `schemas/`, `scripts/adr/selection.js`, `scripts/adr/coverage.js` or `adr-lint check`, or "none".
-- Consumers pin a tag, never `main`.
+- ADR-gate consumers pin a tag, never `main`; an integration smoke that tests Lorekeeper's head may track `main` on purpose.
 - A breaking change to the findings document adds a `schemas/adr-findings.v<N>.schema.json` file instead of editing v1.
-- The witan listing bump is the release PR's companion (see above).
 
 ## Things to avoid
 

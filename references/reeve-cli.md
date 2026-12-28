@@ -130,7 +130,8 @@ step. `decision link` — see its section. `code: forbidden` from `reeve templat
 `rm` or `default` means the signed-in user is not an admin, not that the sign-in failed: do not
 stop the run or send the user to `reeve auth login` (*Brief templates*). A usage error (an unknown flag, a value starting with
 `-`) prints the CLI's usage text on stderr and no envelope (stdout is empty), exit 1: fix the
-command, never retry it as it was. A subcommand or flag this reference documents is the exception:
+command, never retry it as it was. A usage error naming a subcommand or flag this reference
+documents as unrecognised is the exception:
 see *A command the CLI does not know* (*Updating the CLI*).
 
 ## Confirmation

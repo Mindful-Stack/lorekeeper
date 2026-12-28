@@ -13,7 +13,6 @@ when_to_use: >
   against the code", "anything outdated after this refactor", "pre-merge
   sanity check on docs".
 allowed-tools:
-  - Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/drift-check.js *)
   - Bash(gh pr view:*)
   - Bash(gh pr diff:*)
 ---
@@ -41,22 +40,13 @@ when you want it.
 
 ## Out of scope
 
-These describe a moment in time, so they are *expected* to differ from the code today:
-
-- **ADRs.** The gatherer takes the ADR homes from the manifest: the repo's own home
-  (`adrDir` in its `household.json` entry, else `adr.localDir`, else `docs/adr`), the
-  team knowledge base's shared home and any other knowledge base's. Outside a household it
-  reads `.lorekeeper/config.json`. Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/adr-lint.js homes`
-  to see what it resolved.
-- **A knowledge base checked out inside the repo** (the manifest's `knowledge_base` and
-  `shared_knowledge_bases`), which has its own update flow (`lore:knowledge-update`).
-  If you notice drift there, mention it in one line and don't fix it here.
-  When the knowledge base is its own repo, a run with `--repo <that repo>` does check its docs, minus its ADR home.
-- **Dated plans/specs** (`docs/plans/2026-…-design.md`, anything named `YYYY-MM-DD-*`)
-  and **changelogs**.
-
-The gatherer already excludes these and prints what it skipped under its header. Don't flag
-them if you run into them another way.
+ADRs, dated plans and changelogs describe a moment in time, so they are *expected* to differ
+from the code today. A knowledge base checked out inside the repo has its own update flow
+(`lore:knowledge-update`): mention drift there in one line and don't fix it here. The gatherer
+skips the manifest's ADR homes, any knowledge base checked out inside the repo, dated plans
+and changelogs, and lists what it skipped under its header. Don't flag them if you reach them
+another way. A run with `--repo <the knowledge base>` checks its knowledge nodes, minus its
+ADR home.
 
 ## Workflow
 
@@ -68,9 +58,7 @@ Point `--repo` at the checkout or worktree to check (default: the current direct
     node ${CLAUDE_PLUGIN_ROOT}/scripts/drift-check.js --repo service-pr884 --pr 884
     node ${CLAUDE_PLUGIN_ROOT}/scripts/drift-check.js --repo service-pr1069 --base feat/gra-707-durable-storage
 
-`--no-pr` skips the `gh pr view` lookup; `--json` prints the raw bundle, with the same
-snake_case keys as the workspace CLI it replaced (`changed_files`, `merge_base`,
-`renamed_or_deleted`, …) plus `exclusions` and `head`.
+`--no-pr` skips the `gh pr view` lookup.
 
 Pass `--base` for a stacked PR whose base is another feature branch.
 The base defaults to the PR's base branch, then `origin/HEAD`, `main`, and

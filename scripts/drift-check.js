@@ -23,9 +23,10 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const H = require('./adr/homes');
 const G = require('./adr/git');
+const S = require('./adr/selection');
 const { toPosix } = require('./adr/glob');
 
-const USAGE = 'usage: drift-check.js [--repo <path>] [--base <ref>] [--pr <n>] [--context <n>] [--json] [--no-pr] [--help]';
+const USAGE = 'usage: drift-check.js [--repo <path>] [--base <ref>] [--pr <n>] [--context <n>] [--no-pr] [--help]';
 
 const CODE_EXTS = new Set([
     '.cs', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.java',
@@ -163,111 +164,30 @@ function isWholeComment(line, ext) {
     return DASH_EXTS.has(ext) && s.startsWith('--');
 }
 
-const JS_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue', '.svelte']);
-const CS_EXTS = new Set(['.cs', '.razor', '.cshtml']);
-// In shell, PowerShell and YAML `#` starts a comment only at the start of a word: `$#`,
-// `${#a}` and `a#b` are code.
-const WORD_HASH_EXTS = new Set(['.sh', '.ps1', '.yml', '.yaml']);
-// After these (or nothing) a `/` in JavaScript starts a regex literal, not a division.
-// `<` and `>` are left out: after them a `/` is a JSX closing tag (`</div>`) or `/>`.
-const REGEX_AFTER = new Set('(,=:[!&|?{};+-*%~^'.split(''));
-const REGEX_KEYWORDS = /\b(?:return|typeof|case|do|else|in|of|void|yield|await|delete|throw|new)$/;
-
-// The line-comment markers of a file with extension `ext`.
-// Files whose /* … */ block comments scanLine cuts out.
+// The line-comment markers of a file with extension `ext`, and `/*` where block comments exist.
 const BLOCK_EXTS = new Set([...SLASH_EXTS, '.css', '.sql']);
-
-function lineMarkers(ext) {
+function markersOf(ext) {
     const m = [];
     if (SLASH_EXTS.has(ext)) m.push('//');
     if (HASH_EXTS.has(ext)) m.push('#');
     if (DASH_EXTS.has(ext)) m.push('--');
+    if (BLOCK_EXTS.has(ext)) m.push('/*');
     return m;
 }
 
-// Splits a line into its code and whether it holds a comment. Closed `/* … */` comments are
-// cut out and the code after them kept; a line comment or an unclosed block ends the code.
-// String literals ("…", '…', `…` with backslash escapes; C# @"…" with doubled quotes) and
-// JavaScript regex literals are code, whatever they contain. In Rust `'` is a lifetime.
+// Splits a line into its code and whether it holds a trailing comment: the first marker of the
+// file's language that starts the line or follows a blank, outside a "…" pair. A heuristic: the
+// script only finds where to look, and the reader checks every hit against the code.
 function scanLine(line, ext) {
-    const markers = lineMarkers(ext);
-    const blocks = BLOCK_EXTS.has(ext);
-    if (!markers.length && !blocks) return { code: line, comment: false };
-    const quotes = ext === '.rs' ? '"' : '"\'`';
-    let code = '';
-    let comment = false;
-    // The last few characters of code before any blanks, kept as we go so a long line
-    // stays linear; a blank run between them counts as one space.
-    let tail = '';
-    let gap = false;
-    let regexOk = true; // once a "regex" ran off the end of the line, none can close
-    const append = (t) => {
-        code += t;
-        const trimmed = t.trimEnd();
-        if (trimmed) tail = (tail + (gap ? ' ' : '') + trimmed).slice(-16);
-        gap = trimmed.length < t.length;
-    };
-    const prevCode = () => tail;
-    for (let i = 0; i < line.length;) {
-        const c = line[i];
-        if (quotes.includes(c)) {
-            const verbatim = CS_EXTS.has(ext) && c === '"'
-                && (line[i - 1] === '@' || (line[i - 1] === '$' && line[i - 2] === '@'));
-            let j = i + 1;
-            while (j < line.length) {
-                if (verbatim && line[j] === '"' && line[j + 1] === '"') j += 2;
-                else if (!verbatim && line[j] === '\\') j += 2;
-                else if (line[j] === c) break;
-                else j++;
-            }
-            append(line.slice(i, j + 1));
-            i = j + 1;
-            continue;
-        }
-        if (blocks && line.startsWith('/*', i)) {
-            const close = line.indexOf('*/', i + 2);
-            comment = true;
-            if (close < 0) break;
-            code += ' '; // keeps `A/* x */B` two names
-            i = close + 2;
-            continue;
-        }
-        if (JS_EXTS.has(ext) && c === '/' && line[i + 1] !== '/' && line[i + 1] !== '*') {
-            const prev = prevCode();
-            const postfix = prev.endsWith('++') || prev.endsWith('--'); // `n++ / 2` divides
-            if (regexOk && !postfix && (!prev || prev.endsWith('=>') || REGEX_AFTER.has(prev[prev.length - 1]) || REGEX_KEYWORDS.test(prev))) {
-                let j = i + 1;
-                let inClass = false;
-                while (j < line.length) {
-                    if (line[j] === '\\') j++;
-                    else if (line[j] === '[') inClass = true;
-                    else if (line[j] === ']') inClass = false;
-                    else if (line[j] === '/' && !inClass) break;
-                    j++;
-                }
-                // An unclosed "regex" was a division after all; read on as code.
-                if (j < line.length) {
-                    append(line.slice(i, j + 1));
-                    i = j + 1;
-                    continue;
-                }
-                regexOk = false;
-            }
-        }
-        const atLineMarker = markers.some((mk) => line.startsWith(mk, i));
-        if (atLineMarker) {
-            const shebang = c === '#' && line[i + 1] === '!' && !line.slice(0, i).trim();
-            const wordStart = c !== '#' || !WORD_HASH_EXTS.has(ext) || i === 0
-                || /\s/.test(line[i - 1]) || ((ext === '.sh' || ext === '.ps1') && ';&|()'.includes(line[i - 1]));
-            if (!shebang && wordStart) {
-                comment = true;
-                break;
-            }
-        }
-        append(c);
-        i++;
+    const markers = markersOf(ext);
+    let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+        if (quoted && line[i] === '\\') i++;
+        else if (line[i] === '"') quoted = !quoted;
+        else if (!quoted && (i === 0 || /\s/.test(line[i - 1])) && !line.startsWith('#!', i)
+            && markers.some((mk) => line.startsWith(mk, i))) return { code: line.slice(0, i), comment: true };
     }
-    return { code, comment };
+    return { code: line, comment: false };
 }
 
 // A line that is or holds a comment: `code;  // note` counts.
@@ -275,13 +195,10 @@ function isComment(line, ext) {
     return isWholeComment(line, ext) || scanLine(line, ext).comment;
 }
 
-// The code on a line, without its comments: '' for a comment line, otherwise the line with
-// closed block comments cut out and any trailing comment dropped.
+// The code on a line, without its comments: '' for a comment line, otherwise the line without
+// its trailing comment.
 function codePart(line, ext) {
-    const s = line.trim();
-    const blockThenCode = BLOCK_EXTS.has(ext) && s.startsWith('/*') && s.includes('*/');
-    if (isWholeComment(line, ext) && !blockThenCode) return '';
-    return scanLine(line, ext).code;
+    return isWholeComment(line, ext) ? '' : scanLine(line, ext).code;
 }
 
 // Splits a unified diff into { path: { hunks: [[newStart, newLen]], added, removed } }. Paths
@@ -405,75 +322,62 @@ function mainWorktree(root) {
     return main && realLoose(main) !== realLoose(root) ? main : null;
 }
 
-// Whether the JSON file at `file` declares what `pick` reads from it.
-function declares(file, pick) {
-    try {
-        return !!pick(JSON.parse(fs.readFileSync(file, 'utf8')));
-    } catch (e) {
-        return false;
-    }
-}
-
 // The directories of `root` that hold records of a moment in time, as repo-relative posix
 // prefixes, taken from the manifest the way adr-lint takes them:
 //   adr   - ADR homes (this repo's local home, the team KB's shared home, other KBs' homes);
 //   kb    - a knowledge base checked out inside this repo, which has its own update flow.
-// A knowledge base that IS the repo is not excluded: its docs are checked, minus its ADR home.
-// `adrSource` and `kbSource` say whether the repo's own ADR home and the knowledge base were
-// declared ('manifest') or are the defaults.
+// A knowledge base that IS the repo is not excluded: its knowledge nodes are living docs
+// (`docRoots`), minus its ADR home.
 // A linked worktree outside the household reads the manifest through its main worktree.
 function resolveExclusions(root, env = process.env) {
     let homes = H.resolveHomes(root, env);
     if (homes.mode === 'single') {
         const main = mainWorktree(root);
-        if (main && H.findHousehold(main)) {
-            homes = H.resolveHomes(main, env);
-        }
+        if (main && H.findHousehold(main)) homes = H.resolveHomes(main, env);
     }
-    const name = H.repoFromRemote(homes, G.originUrl(root)) || G.repoName(root);
+    const name = S.repoOf(homes, root) || G.repoName(root);
     const adr = [];
     const kb = [];
-    let adrSource = 'default';
-    let kbSource = 'default';
+    const docRoots = [];
     if (homes.mode === 'household') {
         const entry = homes.repos.find((r) => r && r.name === name);
         adr.push(path.join(root, (entry && entry.adrDir) || homes.config.localDir));
-        if ((entry && entry.adrDir) || declares(path.join(homes.root, 'household.json'), (m) => m.adr && m.adr.localDir)) adrSource = 'manifest';
-        const declaresKb = (m) => m.knowledge_base || (Array.isArray(m.shared_knowledge_bases) && m.shared_knowledge_bases.length);
-        if (declares(path.join(homes.root, 'household.json'), declaresKb)) kbSource = 'manifest';
         const kbNames = [homes.teamKb, ...homes.otherKbs.map((k) => k.name)];
         for (const k of kbNames) kb.push(path.join(homes.root, k));
         adr.push(homes.sharedHome, ...homes.otherKbs.map((k) => k.dir));
         // This checkout may be a worktree of the KB itself: its shared home is its own.
-        if (kbNames.includes(name)) adr.push(path.join(root, 'knowledge', homes.config.sharedDir));
+        if (kbNames.includes(name)) {
+            adr.push(path.join(root, 'knowledge', homes.config.sharedDir));
+            docRoots.push('knowledge');
+        }
     } else {
         adr.push(homes.localHomes[0].dir);
-        const cfg = path.join(homes.root, '.lorekeeper', 'config.json');
-        if (declares(cfg, (c) => c.adr && c.adr.localDir)) adrSource = 'manifest';
-        if (declares(cfg, (c) => c.knowledgeBasePath)) kbSource = 'manifest';
         if (homes.sharedHome) adr.push(homes.sharedHome);
         if (homes.sharedRoot) kb.push(homes.sharedRoot);
     }
     const prefixes = (dirs) => [...new Set(dirs.map((d) => inside(root, d)).filter((p) => p !== null))].sort();
-    return { adr: prefixes(adr), kb: prefixes(kb), adrSource, kbSource };
+    return { adr: prefixes(adr), kb: prefixes(kb), docRoots };
 }
 
 function underAny(p, prefixes) {
     return prefixes.some((x) => p === x || p.startsWith(`${x}/`));
 }
 
+// A path in a snapshot home or an in-repo knowledge base: never a source of candidates.
+const isExcluded = (p, exclusions) => underAny(p, exclusions.adr) || underAny(p, exclusions.kb);
+
 // Docs that claim to describe the system *now*. Dated plans/specs and changelogs are snapshots
 // of intent at a point in time and are expected to drift, so they are excluded; so are the ADR
 // homes and any knowledge base inside the repo (`exclusions`, from the manifest).
-function isLivingDoc(p, exclusions = { adr: [], kb: [] }) {
+function isLivingDoc(p, exclusions = { adr: [], kb: [], docRoots: [] }) {
     const ext = extOf(p);
     if (!DOC_EXTS.has(ext)) return false;
-    if (underAny(p, exclusions.adr) || underAny(p, exclusions.kb)) return false;
+    if (isExcluded(p, exclusions)) return false;
     const parts = p.split('/').map((x) => x.toLowerCase());
     const base = parts[parts.length - 1];
     if (parts.slice(0, -1).some((x) => x === 'plans' || x === 'changelog')) return false;
     if (DATED_RE.test(path.posix.basename(p)) || base.startsWith('changelog')) return false;
-    return ['docs', 'doc', 'specs', 'design'].includes(parts[0])
+    return ['docs', 'doc', 'specs', 'design', ...(exclusions.docRoots || [])].includes(parts[0])
         || base.includes('design') || base.includes('architecture')
         || ['readme.md', 'claude.md', 'agents.md'].includes(base);
 }
@@ -624,26 +528,27 @@ function gather(repoArg, opts = {}) {
 
     const uncommitted = parsePorcelain(gitZ(root, ['status', '--porcelain', '-z']));
 
+    // Snapshots and an in-repo knowledge base stay in the inventory above but are no source of
+    // candidates: not their comments, changed lines, declarations, code or docs.
     // Only regular files inside the checkout are searched or read: a symlink could point
     // anywhere on the machine.
     const exclusions = resolveExclusions(root);
-    const tracked = [...gitZ(root, ['ls-files', '-z']), ...untracked];
+    const own = Object.entries(diff).filter(([p]) => !isExcluded(p, exclusions));
+    const tracked = [...gitZ(root, ['ls-files', '-z']), ...untracked].filter((p) => !isExcluded(p, exclusions));
     const living = tracked.filter((p) => isLivingDoc(p, exclusions) && isRegularInside(root, p));
     const codeFiles = tracked.filter((p) => CODE_EXTS.has(extOf(p)) && isRegularInside(root, p));
 
     const comments = Object.create(null);
-    for (const [p, d] of Object.entries(diff)) {
+    for (const [p, d] of own) {
         if (d.deleted) continue;
         const hits = commentsNearHunks(root, p, d.hunks, context);
         if (hits.length) comments[p] = hits;
     }
 
-    const removedAll = Object.values(diff).flatMap((d) => d.removed);
-    const addedAll = Object.values(diff).flatMap((d) => d.added);
     // Candidates come from removed code, minus comments; prose the branch removed or added
     // (a doc, an ADR, a comment) neither seeds a candidate nor hides one.
     // A renamed file's removed lines are read as its old path, its added lines as its new one.
-    const code = (side) => Object.entries(diff).flatMap(([p, d]) => {
+    const code = (side) => own.flatMap(([p, d]) => {
         const ext = extOf(side === 'removed' && d.oldPath ? d.oldPath : p);
         return CODE_EXTS.has(ext) ? d[side].map((l) => codePart(l, ext)) : [];
     });
@@ -663,24 +568,23 @@ function gather(repoArg, opts = {}) {
         if (prose.length) vanished[w] = prose;
     }
 
-    for (const old of oldPaths) {
+    // A removed path is named by its full path, or by its file name as a whole word unless the
+    // name is so generic (README.md, index.ts) that it names many files. Prose is a living doc's
+    // line or a comment line in code; one search for every name.
+    const gonePaths = oldPaths.filter((p) => !isExcluded(p, exclusions));
+    const pathHits = grepWords(root, new Set(gonePaths.map((p) => path.posix.basename(p))), [...living, ...codeFiles]);
+    for (const old of gonePaths) {
         const name = path.posix.basename(old);
-        // Match the bare file name only as a whole word, and not at all when it is so generic
-        // (README.md, index.ts) that it names many files.
-        const nameRe = isGenericName(name) ? null : new RegExp(`(?<![\\w./-])${escapeRe(name)}(?![\\w-])`);
-        const hits = [];
-        for (const p of living) {
-            const txt = readInside(root, p);
-            if (txt === null) continue;
-            txt.split(/\r?\n/).forEach((line, i) => {
-                if (line.includes(old) || (nameRe && nameRe.test(line))) hits.push([p, i + 1, line.trim()]);
-            });
-        }
+        const named = (re) => new RegExp(`(?<![\\w./-])${re}(?![\\w-])`);
+        const res = [named(escapeRe(old)), ...(isGenericName(name) ? [] : [named(escapeRe(name))])];
+        const hits = (pathHits.get(name) || []).filter(([p, , t]) => res.some((re) => re.test(t))
+            && (!CODE_EXTS.has(extOf(p)) || isComment(t, extOf(p))));
         if (hits.length) vanished[`path:${old}`] = hits;
     }
 
-    const symbols = declaredNames([...removedAll, ...addedAll]);
-    for (const p of Object.keys(diff)) {
+    // Declarations come from the same code lines as the candidates; prose declares nothing.
+    const symbols = declaredNames([...code('removed'), ...code('added')]);
+    for (const [p] of own) {
         const stem = path.posix.parse(p).name;
         if (CODE_EXTS.has(extOf(p)) && stem.length > 3) symbols.add(stem);
     }
@@ -707,34 +611,6 @@ function gather(repoArg, opts = {}) {
         vanishedTotal: allCands.length,
         head: git(root, ['rev-parse', 'HEAD']).trim(),
         pr: prData,
-    };
-}
-
-// The bundle as `--json` prints it: the workspace CLI's snake_case keys, in its order, so a
-// consumer of the old CLI keeps every field. `exclusions` and `head` are new.
-function toJson(b) {
-    return {
-        repo: b.repo,
-        base: b.base,
-        merge_base: b.mergeBase,
-        changed_files: b.changedFiles,
-        deleted: b.deleted,
-        renamed_or_deleted: b.renamedOrDeleted,
-        uncommitted: b.uncommitted,
-        untracked: b.untracked,
-        comments: b.comments,
-        vanished: b.vanished,
-        docs: b.docs,
-        vanished_checked: b.vanishedChecked,
-        vanished_total: b.vanishedTotal,
-        pr: b.pr,
-        exclusions: {
-            adr: b.exclusions.adr,
-            kb: b.exclusions.kb,
-            adr_source: b.exclusions.adrSource,
-            kb_source: b.exclusions.kbSource,
-        },
-        head: b.head,
     };
 }
 
@@ -777,10 +653,9 @@ function render(b, cap = 40) {
     if (nNew) files += `, ${nNew} untracked`;
     const o = [`# Drift candidates — ${b.repo}`, `base \`${b.base}\` (merge-base ${b.mergeBase}), ${files}`];
     const skipped = [...b.exclusions.adr, ...b.exclusions.kb];
-    const source = `ADR home: ${b.exclusions.adrSource === 'manifest' ? 'from the manifest' : 'default, none declared'}; knowledge base: ${b.exclusions.kbSource === 'manifest' ? 'from the manifest' : 'default, none declared'}`;
     o.push(skipped.length
-        ? `Skipped as snapshots or a separate update flow (${source}): ${skipped.map((x) => `\`${x}/\``).join(', ')}`
-        : `Skipped as snapshots: none (${source})`, '');
+        ? `Skipped as snapshots or a separate update flow: ${skipped.map((x) => `\`${x}/\``).join(', ')}`
+        : 'Skipped as snapshots: none', '');
     if (b.uncommitted.length || b.untracked.length) {
         o.push('**Working-tree changes** — comments and docs are checked against these; the PR does not have them, so mark findings that depend on them:',
             `- uncommitted: ${b.uncommitted.join(', ') || '—'}`,
@@ -833,7 +708,7 @@ function parseArgs(argv) {
         const m = /^--([^=]+)(?:=(.*))?$/.exec(argv[i]);
         if (!m) throw new Error(`unknown argument ${argv[i]}`);
         const [, name, inline] = m;
-        if (name === 'help' || name === 'json' || name === 'no-pr') {
+        if (name === 'help' || name === 'no-pr') {
             if (inline !== undefined) throw new Error(`--${name} takes no value`);
             flags[name] = true;
         } else if (valued.includes(name)) {
@@ -867,7 +742,7 @@ function main(argv, deps = {}) {
             context: flags.context === undefined ? undefined : Number(flags.context),
             prInfo: flags['no-pr'] ? () => ({ error: 'skipped (--no-pr)' }) : deps.prInfo,
         });
-        process.stdout.write(`${flags.json ? JSON.stringify(toJson(bundle), null, 1) : render(bundle)}\n`);
+        process.stdout.write(`${render(bundle)}\n`);
         return 0;
     } catch (e) {
         process.stderr.write(`error: ${e.message}\n`);
@@ -877,7 +752,7 @@ function main(argv, deps = {}) {
 
 module.exports = {
     isComment, codePart, parseDiff, unquotePath, parseNameStatus, looksLikeSymbol, declaredNames, vanishedCandidates, isGenericName,
-    parseArgs, resolveExclusions, isLivingDoc, batches, commentBlocks, gather, toJson, render, main,
+    parseArgs, resolveExclusions, isLivingDoc, batches, commentBlocks, gather, render, main,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

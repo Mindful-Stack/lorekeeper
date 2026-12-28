@@ -77,7 +77,7 @@ output back into the knowledge base.
 
 The second exception is `scripts/reeve-detect.js`: every skill that touches the Reeve planner must agree on whether it is present and signed in (kb/ADR-0005 R1: `reeve --version` reports `reeve-planner`, `reeve auth status --json` is ok), with a timeout so a hanging binary never hangs a session — one tested script instead of the same two checks written into five skills. It reads nothing from a knowledge base and writes nothing.
 
-The third exception is `scripts/drift-check.js`, the gatherer behind the manual `drift-check` skill (comments near changed code, prose naming removed symbols or paths, living docs, the PR body). It is Node, not Python, so the plugin keeps one runtime. Which folders are snapshots (the ADR homes, a knowledge base checked out inside the repo) comes from the manifest through `scripts/adr/homes.js`, the way `adr-lint` takes them; no folder name is hard-coded. It only reads the repository. Nothing runs it automatically: no hook row and no `/lore:review` step (`drift-check.test.js` checks both).
+The third exception is `scripts/drift-check.js`, the gatherer behind the manual `drift-check` skill (comments near changed code, prose naming removed symbols or paths, living docs, the PR body). It is Node, not Python, so the plugin keeps one runtime. Which folders are snapshots (the ADR homes, a knowledge base checked out inside the repo) comes from the manifest through `scripts/adr/homes.js`, and which repo the checkout is through `scripts/adr/selection.js`, as `adr-lint` takes both; no folder name is hard-coded. It only reads the repository. Nothing runs it automatically: no hook row and no `/lore:review` step (`drift-check.test.js` checks both).
 
 ### Layer priority for knowledge
 

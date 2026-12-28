@@ -369,7 +369,7 @@ function gatherStub() {
     return { repo: '/r', base: 'main', mergeBase: 'abc', changedFiles: [], untracked: [], uncommitted: [], comments: {}, vanished: {}, docs: {}, vanishedChecked: 0, vanishedTotal: 0, pr: { error: 'x' } };
 }
 
-// ------------------------------------------------ review round: end-to-end cases
+// ------------------------------------------------------------ end-to-end cases
 
 // A one-commit repo on `main` with the given files, then a `feature` branch.
 function repoWith(tmp, files, name = 'repo') {
@@ -568,14 +568,6 @@ test('resolveExclusions: the repo is found by its remote when the directory name
     assert.deepEqual(ex(path.join(hh, 'svc-clone')), { adr: ['docs/decisions-log'], kb: [] });
 }));
 
-test('render: the header says when the ADR home is only the default', () => withTmp((tmp) => {
-    const r = repoWith(tmp, { 'src/A.cs': 'x = 1;\n' });
-    write(r, 'src/A.cs', 'x = 2;\n');
-    assert.ok(D.render(gather(r)).includes('ADR home: default, none declared'));
-    const hh = household(tmp);
-    assert.equal(D.resolveExclusions(path.join(hh, 'svc')).adrSource, 'manifest');
-}));
-
 // ------------------------------------------------------------------ the CLI
 
 test('CLI: --pr reaches the PR lookup as a number', () => withTmp((tmp) => {
@@ -608,26 +600,14 @@ test('resolveExclusions: a meta-repo worktree outside the household carries its 
     assert.deepEqual(ex(wt), { adr: ['docs/adr', 'lore/knowledge/adrs'], kb: ['lore'] });
 }));
 
-test('render: the header labels the ADR and knowledge-base sources separately', () => withTmp((tmp) => {
-    const hh = household(tmp);
-    const manifest = JSON.parse(fs.readFileSync(path.join(hh, 'household.json'), 'utf8'));
-    delete manifest.adr;
-    write(hh, 'household.json', JSON.stringify(manifest));
-    const e = D.resolveExclusions(hh);
-    assert.equal(e.adrSource, 'default');
-    assert.equal(e.kbSource, 'manifest');
-    const header = D.render({ ...gatherStub(), exclusions: e }).split('\n')[2];
-    assert.ok(header.includes('ADR home: default, none declared; knowledge base: from the manifest'), header);
-}));
-
 test('CLI: prints the bundle and exits 0; a bad flag exits 2', () => withTmp((tmp) => {
     const r = renameRepo(tmp);
     const script = path.join(PLUGIN_ROOT, 'scripts', 'drift-check.js');
-    const ok = spawnSync('node', [script, '--repo', r, '--base', 'main', '--no-pr', '--json'], { encoding: 'utf8' });
-    assert.equal(ok.status, 0, ok.stderr);
-    assert.deepEqual(JSON.parse(ok.stdout).changed_files, ['src/Charge.cs']);
     const text = spawnSync('node', [script, '--repo', r, '--base', 'main', '--no-pr'], { encoding: 'utf8' });
+    assert.equal(text.status, 0, text.stderr);
     assert.ok(text.stdout.startsWith('# Drift candidates'));
+    assert.ok(text.stdout.includes('src/Charge.cs'));
+    assert.equal(spawnSync('node', [script, '--repo', r, '--json'], { encoding: 'utf8' }).status, 2, '--json is gone');
     const bad = spawnSync('node', [script, '--nope'], { encoding: 'utf8' });
     assert.equal(bad.status, 2);
     for (const args of [['--context', 'x'], ['--pr', '12abc'], ['--pr=-1'], ['--context=']]) {
@@ -644,7 +624,7 @@ test('CLI: prints the bundle and exits 0; a bad flag exits 2', () => withTmp((tm
     assert.equal(notGit.status, 2);
 }));
 
-// ------------------------------------------------- Codex review round (lk70)
+// ------------------------------------------------- safety and git edge cases
 
 // 1. Symlinks are never followed.
 test('gather: symlinks to files outside the checkout are never read', () => withTmp((tmp) => {
@@ -778,53 +758,7 @@ test('the skill checks the PR body against the PR head, not local HEAD', () => {
     assert.ok(skill.includes('Working-tree changes'));
 });
 
-// 6. The JSON keys stay the workspace CLI's.
-test('CLI: --json keeps the keys and values of the old workspace CLI', () => withTmp((tmp) => {
-    // The repo test/fixtures/drift-check/python-cli-output.json was produced from.
-    const r = repoWith(tmp, {
-        'docs/design.md': 'Charges go through `LegacyRetryPolicy` (3 attempts).\nGoneThing and src/Move.cs are described here.\n',
-        'src/Other.cs': '// Uses LegacyRetryPolicy under the hood\nclass Other {}\n',
-        'src/Charge.cs': 'class Charge {\n    // Retries 3 times via LegacyRetryPolicy\n    void Run() { LegacyRetryPolicy.Go(3); }\n}\n',
-        'src/Gone.cs': 'class GoneThing {}\n',
-        'src/Move.cs': 'class Mover {\n    int a = 1;\n    int b = 2;\n}\n',
-    });
-    sh(r, 'rm', '-q', 'src/Gone.cs');
-    sh(r, 'mv', 'src/Move.cs', 'src/Moved.cs');
-    sh(r, 'commit', '-qm', 'change');
-    write(r, 'src/Charge.cs', 'class Charge {\n    // Retries 3 times via LegacyRetryPolicy\n    void Run() { RetryPolicy.Go(5); }\n}\n');
-    const script = path.join(PLUGIN_ROOT, 'scripts', 'drift-check.js');
-    const res = spawnSync('node', [script, '--repo', r, '--base', 'main', '--no-pr', '--json'], { encoding: 'utf8' });
-    assert.equal(res.status, 0, res.stderr);
-    const got = JSON.parse(res.stdout);
-    const old = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'test', 'fixtures', 'drift-check', 'python-cli-output.json'), 'utf8'));
-    for (const k of Object.keys(old)) assert.ok(k in got, `missing key ${k}`);
-    assert.equal(got.repo, r);
-    assert.match(got.merge_base, /^[0-9a-f]{12}$/);
-    // The old CLI dropped a pure rename's destination; the port lists it (finding 3).
-    assert.deepEqual(got.changed_files, [...old.changed_files, 'src/Moved.cs']);
-    for (const k of Object.keys(old)) {
-        if (['repo', 'merge_base', 'pr', 'changed_files'].includes(k)) continue;
-        assert.deepEqual(got[k], old[k], k);
-    }
-    assert.deepEqual(Object.keys(got.exclusions).sort(), ['adr', 'adr_source', 'kb', 'kb_source']);
-}));
-
-// 7. Knowledge-base provenance reads both manifest fields.
-test('resolveExclusions: shared knowledge bases alone count as declared', () => withTmp((tmp) => {
-    const hh = household(tmp);
-    const manifest = JSON.parse(fs.readFileSync(path.join(hh, 'household.json'), 'utf8'));
-    delete manifest.knowledge_base;
-    manifest.shared_knowledge_bases = ['common'];
-    write(hh, 'household.json', JSON.stringify(manifest));
-    fs.mkdirSync(path.join(hh, 'common', 'knowledge'), { recursive: true });
-    const e = D.resolveExclusions(hh);
-    assert.ok(e.kb.includes('common'), JSON.stringify(e));
-    assert.equal(e.kbSource, 'manifest');
-    const header = D.render({ ...gatherStub(), exclusions: e }).split('\n')[2];
-    assert.ok(header.includes('knowledge base: from the manifest'), header);
-}));
-
-// ------------------------------------------------ Codex re-review round (lk70)
+// ------------------------------------------------------ comments inside code
 
 test('codePart: trailing comment markers follow the language, outside strings', () => {
     assert.equal(D.codePart('SELECT 1; -- LegacySqlPolicy is gone', '.sql').trim(), 'SELECT 1;');
@@ -839,6 +773,10 @@ test('codePart: trailing comment markers follow the language, outside strings', 
     assert.ok(D.isComment('run(); //note', '.ts'));
     assert.ok(!D.isComment('run(" // ");', '.cs'));
     assert.equal(D.codePart('"a // b" + LegacyThing', '.js'), '"a // b" + LegacyThing');
+    // A marker counts only at the start of a word: `$#`, `${#a}` and `a#b` are code.
+    for (const line of ['if [ $# -gt 0 ]; then LegacyShellPolicy; fi', 'echo ${#arr[@]} x#y']) assert.equal(D.codePart(line, '.sh'), line);
+    assert.equal(D.codePart('key: a#b # note', '.yml').trim(), 'key: a#b');
+    assert.equal(D.codePart('SELECT 1; /* LegacySqlPolicy */', '.sql').trim(), 'SELECT 1;');
 });
 
 test('gather: a removed SQL call replaced by a trailing -- comment is vanished', () => withTmp((tmp) => {
@@ -907,74 +845,7 @@ test('gather: an untracked symlink is listed but not read', () => withTmp((tmp) 
     assert.ok(!(JSON.stringify(b) + out).includes('SECRET'));
 }));
 
-// ------------------------------------------------- Codex round 3 (lk70.codex3)
-
-test('codePart: a closed block comment is skipped and the code after it kept', () => {
-    assert.equal(D.codePart('send(/* retry */ LegacyBlockPolicy());', '.cs'), 'send(  LegacyBlockPolicy());');
-    assert.equal(D.codePart('a(); /* open', '.ts').trim(), 'a();');
-    assert.ok(D.isComment('send(/* retry */ x);', '.cs'));
-});
-
-test('gather: a call after an inline block comment is code', () => withTmp((tmp) => {
-    const r = repoWith(tmp, {
-        'src/A.cs': 'class A { void Run() { send(/* retry */ LegacyBlockPolicy()); } }\n',
-        'src/B.cs': 'class B { void Run() { send(/* keep */ KeptBlockPolicy()); } }\n',
-        'docs/design.md': 'See LegacyBlockPolicy and KeptBlockPolicy.\n',
-    });
-    write(r, 'src/A.cs', 'class A { void Run() { send(/* retry */ 1); KeptBlockPolicy(); } }\n');
-    write(r, 'src/C.cs', 'class C { void Run() { } }\n');
-    const b = gather(r);
-    assert.ok('LegacyBlockPolicy' in b.vanished, JSON.stringify(b.vanished));
-    assert.ok(!('KeptBlockPolicy' in b.vanished));
-}));
-
-test('codePart: shell # starts a comment only at the start of a word', () => {
-    const line = 'if [ $# -gt 0 ]; then LegacyShellPolicy; fi';
-    assert.equal(D.codePart(line, '.sh'), line);
-    assert.equal(D.codePart('echo ${#arr[@]} x#y', '.sh'), 'echo ${#arr[@]} x#y');
-    assert.equal(D.codePart('run; # note', '.sh').trim(), 'run;');
-    assert.equal(D.codePart('key: a#b # note', '.yml').trim(), 'key: a#b');
-});
-
-test('gather: a removed shell call next to $# is vanished', () => withTmp((tmp) => {
-    const r = repoWith(tmp, {
-        'bin/run.sh': 'if [ $# -gt 0 ]; then LegacyShellPolicy; fi\n',
-        'docs/design.md': 'The script calls LegacyShellPolicy.\n',
-    });
-    write(r, 'bin/run.sh', 'if [ $# -gt 0 ]; then true; fi\n');
-    assert.ok('LegacyShellPolicy' in gather(r).vanished);
-}));
-
-test('codePart: JavaScript regex literals are not comments', () => {
-    const line = 'const path = url.replace(/^https?:\\/\\//, ""); LegacyRegexPolicy(path);';
-    assert.equal(D.codePart(line, '.js'), line);
-    assert.equal(D.codePart('x = /[/]/.test(s); // note', '.ts').trim(), 'x = /[/]/.test(s);');
-    assert.equal(D.codePart('y = a / b; // note', '.js').trim(), 'y = a / b;');
-});
-
-test('gather: a removed call after a regex literal is vanished', () => withTmp((tmp) => {
-    const r = repoWith(tmp, {
-        'src/a.js': 'const path = url.replace(/^https?:\\/\\//, ""); LegacyRegexPolicy(path);\n',
-        'docs/design.md': 'Paths go through LegacyRegexPolicy.\n',
-    });
-    write(r, 'src/a.js', 'const path = url.replace(/^https?:\\/\\//, "");\n');
-    assert.ok('LegacyRegexPolicy' in gather(r).vanished);
-}));
-
-test('codePart: C# verbatim strings use doubled quotes, not backslash escapes', () => {
-    assert.equal(D.codePart('var root = @"C:\\"; // LegacyPathPolicy is gone', '.cs').trim(), 'var root = @"C:\\";');
-    assert.equal(D.codePart('var q = @"say ""// hi"""; // c', '.cs').trim(), 'var q = @"say ""// hi""";');
-    assert.equal(D.codePart('var p = $@"{x}\\"; // c', '.cs').trim(), 'var p = $@"{x}\\";');
-});
-
-test('gather: a call replaced by a verbatim string and a comment is vanished', () => withTmp((tmp) => {
-    const r = repoWith(tmp, {
-        'src/A.cs': 'class A { void Run() { LegacyPathPolicy.Go(); } }\n',
-        'docs/design.md': 'Paths use LegacyPathPolicy.\n',
-    });
-    write(r, 'src/A.cs', 'class A { void Run() { var root = @"C:\\"; // LegacyPathPolicy is gone\n} }\n');
-    assert.ok('LegacyPathPolicy' in gather(r).vanished);
-}));
+// ------------------------------------------------------- the working tree
 
 test('gather: an untracked symlink does not overwrite a staged deletion', () => withTmp((tmp) => {
     fs.writeFileSync(path.join(tmp, 'outside.cs'), 'class Elsewhere {}\n');
@@ -991,34 +862,7 @@ test('gather: an untracked symlink does not overwrite a staged deletion', () => 
     assert.deepEqual(b.vanished.LostThing.map(([p]) => p), ['docs/design.md']);
 }));
 
-// ------------------------------------------------- Codex round 4 (lk70.codex4)
-
-test('codePart: an SQL block comment is not code', () => {
-    assert.equal(D.codePart('/* LegacySqlPolicy was removed */', '.sql').trim(), '');
-    assert.equal(D.codePart('SELECT 1; /* LegacySqlPolicy */', '.sql').trim(), 'SELECT 1;');
-});
-
-test('gather: a call replaced by an SQL block comment is vanished', () => withTmp((tmp) => {
-    const r = repoWith(tmp, {
-        'db/q.sql': 'SELECT LegacySqlPolicy();\n',
-        'docs/design.md': 'Queries call LegacySqlPolicy.\n',
-    });
-    write(r, 'db/q.sql', '/* LegacySqlPolicy was removed */\n');
-    assert.ok('LegacySqlPolicy' in gather(r).vanished);
-}));
-
-test('codePart: cutting a block comment keeps the identifiers on each side apart', () => {
-    assert.ok(D.vanishedCandidates([D.codePart('LegacyTypePolicy/* nullable */handler;', '.cs')], []).has('LegacyTypePolicy'));
-});
-
-test('codePart: JSX closing tags and postfix division are not regex literals', () => {
-    assert.equal(D.codePart('const view = <div>OK</div>; // LegacyViewPolicy', '.tsx').trim(), 'const view = <div>OK</div>;');
-    assert.equal(D.codePart('const half = n++ / 2; // LegacyMathPolicy', '.js').trim(), 'const half = n++ / 2;');
-});
-
-test('codePart: PowerShell # after a statement separator is a comment', () => {
-    assert.equal(D.codePart('Write-Output ok;# LegacyJobPolicy was removed', '.ps1'), 'Write-Output ok;');
-});
+// ------------------------------------------------------------- large files
 
 test('gather: a large untracked file over a staged deletion does not overflow the stack', () => withTmp((tmp) => {
     const r = repoWith(tmp, { 'src/big.cs': 'class BigThing {}\n' });
@@ -1047,36 +891,60 @@ test('codePart: a long minified line with many divisions scans in linear time', 
     assert.ok(ratio < 24, `8x input took ${ratio.toFixed(1)}x as long`);
 });
 
-test('codePart: a regex after an arrow is code', () => {
-    const line = 'const handle = url => /^https?:\\/\\//.test(url) && LegacyUrlPolicy(url);';
-    assert.equal(D.codePart(line, '.js'), line);
-    assert.equal(D.codePart('const v = <div>OK</div>; // c', '.jsx').trim(), 'const v = <div>OK</div>;');
-});
+// ------------------------------------------- one exclusion for every source
 
-test('gather: a removed arrow returning a regex test is vanished', () => withTmp((tmp) => {
+test('gather: a skipped knowledge base is no source of candidates, in its comments, its code or its changes', () => withTmp((tmp) => {
     const r = repoWith(tmp, {
-        'src/a.js': 'const handle = url => /^https?:\\/\\//.test(url) && LegacyUrlPolicy(url);\n',
-        'docs/design.md': 'URLs go through LegacyUrlPolicy.\n',
-    });
-    write(r, 'src/a.js', 'const handle = url => url;\n');
-    assert.ok('LegacyUrlPolicy' in gather(r).vanished);
+        '.lorekeeper/config.json': JSON.stringify({ knowledgeBasePath: 'handbook' }),
+        'handbook/knowledge/example.js': '// Retries through RetryHelper.\nLegacyRetryPolicy.go();\n',
+        'src/Charge.cs': 'class Charge { void Run() { LegacyRetryPolicy.Go(3); } }\n',
+        'docs/design.md': 'Uses LegacyRetryPolicy.\n',
+    }, 'solo');
+    write(r, 'handbook/knowledge/example.js', '// Retries through RetryHelper twice.\nLegacyRetryPolicy.go();\nclass KbOnlyThing {}\n');
+    write(r, 'src/Charge.cs', 'class Charge { void Run() { RetryPolicy.Go(5); } }\n');
+    const b = gather(r);
+    assert.ok(b.changedFiles.includes('handbook/knowledge/example.js'), 'the inventory stays complete');
+    assert.ok(!('handbook/knowledge/example.js' in b.comments), 'no comment candidate from the skipped KB');
+    assert.deepEqual(b.vanished.LegacyRetryPolicy.map(([p]) => p), ['docs/design.md'], 'a call in the skipped KB keeps nothing alive');
+    assert.ok(!Object.values(b.docs).flat().some(([, sym]) => sym === 'KbOnlyThing'), 'its declarations are not searched for');
 }));
 
-// Round 6: dollar quoting is not scanned (declined). These two cases keep their comment;
-// a quote inside a dollar-quoted string (`$$O'Reilly$$`) can still hide one.
-test('codePart: a closing dollar delimiter or a $ in an identifier does not hide an SQL comment', () => {
-    assert.equal(D.codePart('$msg$; -- LegacyMessagePolicy', '.sql').trim(), '$msg$;');
-    assert.equal(D.codePart('SELECT 1 AS price$usd$; -- LegacyPricePolicy', '.sql').trim(), 'SELECT 1 AS price$usd$;');
-});
+test('gather: a declaration written in an ADR is no changed symbol', () => withTmp((tmp) => {
+    const r = repoWith(tmp, { 'docs/adr/0001-x.md': '# x\n', 'docs/design.md': 'LegacyPolicy decides.\n' });
+    write(r, 'docs/adr/0001-x.md', '# x\n\n```\nclass LegacyPolicy {}\n```\n');
+    assert.deepEqual(Object.keys(gather(r).docs), []);
+}));
 
-test('gather: a call replaced by a comment after a closing dollar quote is vanished', () => withTmp((tmp) => {
+test('resolveExclusions: a checkout whose remote names a fork resolves as adr-lint resolves it', () => withTmp((tmp) => {
+    const hh = household(tmp);
+    const svc = path.join(hh, 'svc');
+    sh(svc, 'remote', 'add', 'origin', 'https://github.com/someone/svc-fork.git');
+    assert.deepEqual(ex(svc), { adr: ['docs/decisions-log'], kb: [] });
+}));
+
+test('gather: in the knowledge base itself, its knowledge nodes are living docs', () => withTmp((tmp) => {
+    const hh = household(tmp);
+    const kb = path.join(hh, 'kb');
+    write(kb, 'src/tool.js', 'function legacyTool() {}\nlegacyTool();\n');
+    write(kb, 'knowledge/domain/planning.md', 'Plans run legacyTool.\n');
+    write(kb, 'knowledge/adrs/0001-tool.md', 'We chose legacyTool.\n');
+    sh(kb, 'add', '.');
+    sh(kb, 'commit', '-qm', 'init');
+    sh(kb, 'checkout', '-qb', 'feature');
+    write(kb, 'src/tool.js', 'function newTool() {}\nnewTool();\n');
+    assert.deepEqual(gather(kb).vanished.legacyTool.map(([p]) => p), ['knowledge/domain/planning.md']);
+}));
+
+test('gather: a removed path is named by whole paths only, in docs and in code comments', () => withTmp((tmp) => {
     const r = repoWith(tmp, {
-        'db/q.sql': 'SELECT LegacyMessagePolicy();\nSELECT LegacyPricePolicy();\n',
-        'docs/design.md': 'Uses LegacyMessagePolicy and LegacyPricePolicy.\n',
+        'src/legacy.js': 'export const a = 1;\n',
+        'src/legacy.jsx': 'export const b = 1;\n',
+        'src/main.js': '// Reads src/legacy.js at start.\nconst legacyPath = "src/legacy.js";\n',
+        'docs/design.md': 'The view lives in src/legacy.jsx.\n',
     });
-    write(r, 'db/q.sql', 'SELECT $msg$\nhello\n$msg$; -- LegacyMessagePolicy\nSELECT 1 AS price$usd$; -- LegacyPricePolicy\n');
-    const v = gather(r).vanished;
-    assert.ok('LegacyMessagePolicy' in v && 'LegacyPricePolicy' in v, JSON.stringify(v));
+    sh(r, 'rm', '-q', 'src/legacy.js');
+    const hits = gather(r).vanished['path:src/legacy.js'];
+    assert.deepEqual(hits.map(([p, n]) => `${p}:${n}`), ['src/main.js:1']);
 }));
 
 // ---------------------------------------------------- the skill and its wiring

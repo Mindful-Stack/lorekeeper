@@ -899,7 +899,10 @@ test('blocked_by is owner-scoped: same-owner active blocker and a testing blocke
 test('story, epic and initiative activity answer the item\'s entries newest first and check --limit and the key', () => {
   for (const [level, key] of [['story', 'GRA-31'], ['epic', 'GRA-20'], ['initiative', 'GRA-12']]) {
     const rows = run([level, 'activity', key, '--json']).envelope.value;
-    for (const e of rows) for (const k of ['id', 'at', 'actor', 'via', 'entity_type', 'entity_key', 'action', 'payload']) assert.ok(k in e, `${level} ${k}`);
+    assert.ok(rows.length > 0, `${level} has entries`);
+    for (const e of rows) for (const k of ['id', 'at', 'actor', 'via', 'entity_type', 'entity_key', 'action', 'payload', 'text']) assert.ok(k in e, `${level} ${k}`);
+    assert.ok(rows.every((e) => ['interactive', 'automation', 'system'].includes(e.via)), `${level} via`);
+    assert.ok(rows.every((e) => typeof e.text === 'string' && e.text), `${level} text: the entry in words`);
     assert.ok(rows.every((e) => e.entity_type === level && e.entity_key === key), level);
     assert.deepEqual(rows.map((e) => e.at), [...rows.map((e) => e.at)].sort().reverse(), 'newest first');
     assert.deepEqual(run([level, 'activity', key, '--limit', '1', '--json']).envelope.value, rows.slice(0, 1), 'the limit keeps the newest row');

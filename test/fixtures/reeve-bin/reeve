@@ -860,7 +860,7 @@ const promisedMatches = (which, p) => {
 };
 const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
 
-// An item's activity feed (reeve-protocol ActivityEntryDto rows), newest first, canned: its creation, then edits
+// An item's activity feed (reeve-protocol ActivityEntryDto rows, the server's words in `text`), newest first, canned: its creation, then edits
 // (GRA-31 has 60 entries, so the default of 50 cuts; another seeded item 3, an item this run made 1). No skill reads
 // activity, so the fake's writes append nothing. The key is looked up at the requested level only, as the real CLI does.
 const activityOf = (entityType) => {
@@ -871,7 +871,7 @@ const activityOf = (entityType) => {
   const edited = entityType === 'initiative' ? {} : { fields: ['title'] };
   return Array.from({ length: count }, (_, k) => count - k).map((i) => ({
     id: i, at: new Date(Date.parse('2026-10-19T16:45:00Z') + (i - 1) * 60000).toISOString().replace('.000', ''), actor: 'dan@example.com', via: 'interactive', entity_type: entityType, entity_key: item.key,
-    action: i === 1 ? 'created' : 'edited', payload: i === 1 ? created : edited,
+    action: i === 1 ? 'created' : 'edited', payload: i === 1 ? created : edited, text: i === 1 ? `created ${entityType} ${item.key}` : 'changed the title',
   })).slice(0, n);
 };
 

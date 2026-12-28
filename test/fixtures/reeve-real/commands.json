@@ -127,8 +127,8 @@
       "row": "`reeve story activity <KEY> [--limit <n>] --json` / `reeve epic activity <KEY> [--limit <n>] --json` / `reeve initiative activity <KEY> [--limit <n>] --json`",
       "argv": ["story", "activity", "{{story.key}}", "--limit", "5", "--json"],
       "alternates": [["epic", "activity", "{{epic.key}}", "--json"], ["initiative", "activity", "{{initiative.key}}", "--json"]],
-      "reads": ["value[].id", "value[].at", "value[].actor", "value[].via", "value[].entity_type", "value[].entity_key", "value[].action", "value[].payload"],
-      "types": { "value[].id": "number", "value[].at": "string", "value[].actor": "string", "value[].via": "string", "value[].entity_type": "string", "value[].entity_key": "string", "value[].action": "string", "value[].payload": "object" }
+      "reads": ["value[].id", "value[].at", "value[].actor", "value[].via", "value[].entity_type", "value[].entity_key", "value[].action", "value[].payload", "value[].text"],
+      "types": { "value[].id": "number", "value[].at": "string", "value[].actor": "string", "value[].via": "string", "value[].entity_type": "string", "value[].entity_key": "string", "value[].action": "string", "value[].payload": "object", "value[].text": "string" }
     },
     {
       "row": "`reeve story ls --epic <KEY> --json` / `reeve story ls --untriaged --json`",

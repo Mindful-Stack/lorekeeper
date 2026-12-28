@@ -53,15 +53,16 @@ argument.
    findings to the user in the reference's *Findings* words (or "Findings: none"); they are
    advisory, so a failed findings read is said and the run goes on. Read the initiative's
    comments too, `reeve comment ls --item <KEY> --json`: the discussion is context for step 2,
-   and a failed comment read is likewise said and the run goes on. If any other read does not
+   and a failed comment read is likewise said and the run goes on. Read the planner's brief templates too, `reeve template ls --json`, once
+   (the reference's *Brief templates*). If any other read does not
    answer `ok`, stop the run: for `not_found` say "The planner has no initiative
    <KEY>."; for `unauthenticated` or `forbidden` say it and tell the user to run `reeve auth login`;
    otherwise show the code and message. In parallel, dispatch the **knowledge-reader** with the
    initiative's title and "Prioritise domain context and architecture patterns.", and the
    **architect** in `survey` mode on the repositories the brief or the user names.
-2. **Discovery conversation**, following `<plugin-root>/skills/planning-initiative/reference/brief-template.md`:
+2. **Discovery conversation**, following `<plugin-root>/skills/planning-initiative/reference/brief-layout.md`:
    the outcome, who it is for, what is known (and what of it is a decision already taken), what is
-   open. When the initiative has no owner or no
+   open. A brief template's headings add questions and replace none of these. When the initiative has no owner or no
    target month, ask for each one that is missing: who owns it (an email) and which month it
    targets (`YYYY-MM`). They come from the user (rule 4); an initiative may stay without either
    when the user says so. In a session that cannot ask, take them from the request, or leave them
@@ -72,7 +73,8 @@ argument.
    and what it answered in one line, `Researched: <topics and findings>`, or
    `Researched: nothing — no open question is answerable by research`.
 4. **Brief.** Start from the existing `value.brief`: keep what still holds, fold in the answers,
-   lay it out by the template, and show what changes. Write it only on a yes for this brief (rule
+   lay it out as the reference's *Brief templates* says (and say which layout you used), and show
+   what changes. Never pass `--template` or `--no-template`. Write it only on a yes for this brief (rule
    1): write the Markdown to a file with the Write tool, as the reference's Arguments section says,
    then `reeve initiative edit <KEY> [--brief-file <brief file>] [--owner <email>] [--target-month <YYYY-MM>] --version <version> --json`,
    with `--owner` and `--target-month` only for a value step 2 gave (the user's answer is its
@@ -85,14 +87,14 @@ argument.
    id). Steps 6 and 7 create only the ones that are not covered. A re-run on an initiative that
    already has them creates nothing unless the user asks for something new.
 6. **Decisions.** Triage by `<plugin-root>/references/decision-triage.md` (read it now): the
-   open questions from step 2, the Known knowns that are choices rather than facts, each choice
-   behind a `brief_cites_without_decision` finding from step 1, and every
+   open questions from step 2, the Known knowns (under whichever heading holds them) that are choices rather than facts, each choice
+   behind a `brief_cites_without_decision` finding from step 1 (as its *Findings* row says), and every
    finding of the architect's survey from step 1 (it finds the decisions already taken without a
    record; use its output here). Show each candidate with its source and proposed outcome (a kind
    of record by the household's ADR process, a required decision, closing an open required
    decision as decided or withdrawn, or leaving it) before anything is written, then carry out the outcomes
-   the user confirms as that reference says; each recorded decision gets its line under *Decisions*
-   in the brief (fold it into the step 4 brief, or edit the brief once more with the new
+   the user confirms as that reference says; each recorded decision gets its line under the brief's
+   decisions heading (*Record it* in decision-triage.md) (fold it into the step 4 brief, or edit the brief once more with the new
    `version`). The rest of this step is the required-decision outcome.
 
    For each open question that is a consequential choice blocking work
@@ -125,7 +127,7 @@ argument.
    those step 5 found covered. Before proposing a new one, search for it
    (`reeve search <text> --json`, as the reference's *Search before creating* says): an epic
    elsewhere, even under another initiative, may already cover it; say which key and reuse it
-   rather than duplicate it. Show them, and write the ones confirmed as rule 1 says (epics and
+   rather than duplicate it. Lay each new epic's brief out as *Brief templates* says (step 1's read). Show them, and write the ones confirmed as rule 1 says (epics and
    briefs the request names are confirmed by it). Two or more go into ONE plan, as the
    reference's *Plans* section says: plan epics
    `{"name": "<name>", "title": "<title>", "initiative": "<KEY>", "brief": "<md>"}`, written as

@@ -51,14 +51,18 @@
 // `kind`, `delivery`, `reversibility` or `type` are the CLI's own `internal` error, nothing sent; a number, a boolean
 // or (where the field is required) a null where a string goes is read as its text, as YAML reads any scalar.
 // Brief templates (Reeve CLI 0.9.0): `template ls [--level initiative|epic]`, `template show <ID>`, and an admin's
-// `template create|edit|rm|default`, kept in the state file; nothing is seeded. The fake stands for a member's token,
+// `template create|edit|rm|default`, kept in the state file; nothing is seeded, except under REEVE_FAKE_TEMPLATES=1 (GRA-916):
+// initiative templates Scenario (the default) and Bet, an epic template Outline (the default), and initiative GRA-14 and
+// epic GRA-23 whose briefs are the default template's text, unfilled. The fake stands for a member's token,
 // so the four writes answer `forbidden`, exit 2; REEVE_FAKE_ROLE=admin makes it an admin's (`auth status` says so) and
 // the writes follow the planner's rules (handler/brief_templates.rs): a name of 1 to 100 characters on one line, unique
 // at its level whatever its case; a body that is not blank; a create that is there with the same body changes nothing
 // and one with another body is refused; an edit under the version read, which only a change raises; one default per
 // level. `initiative create` and `epic create` start the brief as the CLI and planner do: a brief flag given (an empty
 // one too) is the brief; else `--template <NAME>` names the level's template (an unknown name is a `validation`
-// error); else `--no-template` starts empty; else the level's default, when one is marked. A brief flag with
+// error); else `--no-template` starts empty; else the level's default, when one is marked. A linked story carries its `kind` (bug,
+// chore, story); an initiative or an epic, null. `template edit` with none of --name, --body and --body-file is a usage
+// error; `template rm` of an id that is not there answers ok; a member's template write says only an admin can change them. A brief flag with
 // `--template`, and `--template` with `--no-template`, are usage errors. A create replayed by its idempotency key is
 // answered its item whatever happened to the template since. A plan never applies one.
 // An item create's key is its level's (each level keeps its own keys, as the planner's tables do): a story, an epic
@@ -82,8 +86,16 @@ const logCall = () => { if (log) fs.appendFileSync(log, logged().replace(/[\r\n\
 // `<level> <idempotency key>`, `createKey`),
 // items: { <KEY>: <the item as last written> }, decisions: { <id>: <the decision as last linked> } }. Updates
 // run under an exclusive lock file, so parallel calls neither share an id nor lose a replay entry.
+// REEVE_FAKE_TEMPLATES=1: what a planner with brief templates marked holds (GRA-916). The bodies are what an admin wrote.
+const SEED_TEMPLATES = [
+  { id: 1, level: 'initiative', name: 'Scenario', body: '## Audience\n\nWho this is for.\n\n## Problems\n\nWhat goes wrong today.\n\n## Outcomes\n\nWhat is true when it is done.\n', is_default: true, version: 1 },
+  { id: 2, level: 'initiative', name: 'Bet', body: '## Bet\n\nWhat we think is true.\n\n## Evidence\n\nWhy.\n', is_default: false, version: 1 },
+  // Its placeholder says "decided", so an unfilled brief draws brief_cites_without_decision from template text alone.
+  { id: 3, level: 'epic', name: 'Outline', body: '## Done looks like\n\nWhat a user can do.\n\n## Boundaries\n\nWhat is out.\n\n## Decisions\n\nWhat was decided, and where it is recorded.\n', is_default: true, version: 1 },
+];
+const freshState = () => ({ next: 100, creates: {}, ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { templates: JSON.parse(JSON.stringify(SEED_TEMPLATES)), next_template: SEED_TEMPLATES.length } : {}) });
 function withState(fn) {
-  if (!log) return fn({ next: 100, creates: {} }); // no log, no run: nothing to replay
+  if (!log) return fn(freshState()); // no log, no run: nothing to replay
   const file = `${log}.state`;
   const lock = `${file}.lock`;
   for (let tries = 0; ; tries++) {
@@ -94,7 +106,7 @@ function withState(fn) {
   }
   try {
     let state;
-    try { state = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { state = { next: 100, creates: {} }; }
+    try { state = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { state = freshState(); }
     const result = fn(state);
     fs.writeFileSync(file, JSON.stringify(state));
     return result;
@@ -116,10 +128,14 @@ const words = argv.filter((a) => a !== '--json');
 
 const DISCOVERY = { pos: 1, val: ['version'], bool: ['complete', 'reopen'], req: ['version'] };
 const PROMISE = { pos: 1, val: ['on', 'to'], bool: ['clear'] };
+const ACTIVITY = { pos: 1, val: ['limit'] };
 const SPEC = {
   'auth status': { pos: 0 },
   'story context': { pos: 1 },
   'story show': { pos: 1 },
+  'story activity': ACTIVITY,
+  'epic activity': ACTIVITY,
+  'initiative activity': ACTIVITY,
   'story similar': { pos: 1, variadic: true, val: ['limit'] },
   'story ls': { pos: 0, val: ['epic', 'owner', 'delivery', 'label', 'goal', 'text', 'kind', 'initiative', 'sort', 'promised', 'limit', 'offset'], bool: ['untriaged', 'ready', 'mine', 'urgent', 'open'] },
   'story create': { pos: 0, val: ['idempotency-key', 'title', 'kind', 'epic', 'description', 'description-file', 'owner', 'external-ref'], rep: ['criterion', 'label'], req: ['idempotency-key', 'title'] },
@@ -229,7 +245,7 @@ if (cmd === 'link add' || cmd === 'link rm') {
 // an external reference, `^[A-Z][A-Z0-9]*-[0-9]+$`. clap parses them, so anything else is a usage error and reaches
 // nothing.
 const KEY_REF = /^[A-Z][A-Z0-9]*-[0-9]+$/;
-if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock' || cmd === 'story check' || cmd === 'story uncheck') {
+if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock' || cmd.endsWith(' activity') || cmd === 'story check' || cmd === 'story uncheck') {
   const tickCmd = cmd === 'story check' || cmd === 'story uncheck'; // its pos[1..] are positions, checked below
   for (const [value, where] of [[pos[0], '<KEY>'], [tickCmd ? undefined : pos[2], '[OTHER]'], [f.by, '--by <BY>']]) {
     if (value !== undefined && !KEY_REF.test(value)) usage(`invalid value '${value}' for '${where}': invalid key: ${value}`);
@@ -238,17 +254,26 @@ if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock' 
 // `story check|uncheck <KEY> <N>...`: each position is a u32 of at least 1 (clap's value_parser range), so a zero, a
 // non-number or a negative is a usage error and reaches nothing. A position named twice is the planner-side validation below.
 if (cmd === 'story check' || cmd === 'story uncheck') for (const n of pos.slice(1)) if (!/^\+?\d+$/.test(n) || Number(n) < 1 || Number(n) > 4294967295) usage(`invalid value '${n}' for '<POSITIONS>...'`);
+if (cmd === 'story mv' && f.resolution !== undefined && !['completed', 'dropped'].includes(f.resolution)) usage(`invalid value '${f.resolution}' for '--resolution <RESOLUTION>'\n  [possible values: completed, dropped]`);
 if (f.sort !== undefined && !['rank', 'relevance'].includes(f.sort)) usage(`invalid value '${f.sort}' for '--sort <SORT>'\n  [possible values: rank, relevance]`);
 if (f.version && !/^\d+$/.test(f.version)) usage(`invalid value '${f.version}' for '--version'`);
 if (f.due && !/^\d{4}-\d{2}-\d{2}$/.test(f.due)) usage(`invalid value '${f.due}' for '--due'`);
 if (f.ends && !/^\d{4}-\d{2}-\d{2}$/.test(f.ends)) usage(`invalid value '${f.ends}' for '--ends <ENDS>'`);
 // `story ls --limit` and `--offset` are u32 in the real CLI: a whole number up to 4294967295, or a usage error.
 if (cmd === 'story ls') for (const n of ['limit', 'offset']) if (f[n] !== undefined && (!/^\+?\d+$/.test(f[n]) || Number(f[n]) > 4294967295)) usage(`invalid value '${f[n]}' for '--${n} <${n.toUpperCase()}>'`);
+// `<level> activity --limit` is 1..=500 in the real CLI: clap's to check, so it fails before the call is logged.
+if (cmd.endsWith(' activity') && f.limit !== undefined && (!/^\+?\d+$/.test(f.limit) || Number(f.limit) < 1 || Number(f.limit) > 500)) usage(`invalid value '${f.limit}' for '--limit <LIMIT>': ${f.limit} is not in 1..=500`);
 // Sprint and goal ids are integers, a confidence one of three words and a verdict `<goal id>=<met|partly_met|missed>[:<note>]`:
 // clap's to check, so a malformed one is a usage error (exit 1) and reaches nothing.
 if ((cmd.startsWith('goal ') && cmd !== 'goal add') || (cmd === 'sprint show' && pos.length) || (cmd.startsWith('template ') && pos.length)) if (!/^\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);
+// A template id is an i64: 01 is template 1, and a number past i64 is clap's error.
+if (cmd.startsWith('template ') && pos.length) {
+  if (BigInt(pos[0]) > 9223372036854775807n) usage(`invalid value '${pos[0]}' for '<ID>': number too large to fit in target type`);
+  pos[0] = String(BigInt(pos[0]));
+}
 // A brief template's level is initiative or epic, and a create takes its body inline or from a file: clap's to check.
 if (f.level !== undefined && !['initiative', 'epic'].includes(f.level)) usage(`invalid value '${f.level}' for '--level <initiative|epic>': \`${f.level}\` is neither initiative nor epic (a story has no brief template)`);
+if (cmd === 'template edit' && !['name', 'body', 'body-file'].some((n) => n in f)) usage('the following required arguments were not provided:\n  <--name <NAME>|--body <BODY>|--body-file <PATH>>');
 if (cmd === 'template create' && !('body' in f) && !('body-file' in f)) usage('the following required arguments were not provided:\n  --body <BODY>');
 // An attachment id is a UUID: clap's to check.
 if (cmd === 'attachment get' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid UUID`);
@@ -373,6 +398,10 @@ const story = (key, title, o = {}) => ({ key, title, kind: 'story', epic: null, 
 const initiatives = {
   'GRA-12': initiative('GRA-12', 'Faster mentor matching', { brief: 'Mentees wait too long for a mentor.', horizon: 'Next', owner: 'dan@example.com', version: 3 }),
   'GRA-13': initiative('GRA-13', 'Mentor onboarding', { brief: 'New mentors get started without help.', horizon: 'Now', owner: 'sam@example.com' }),
+  // REEVE_FAKE_TEMPLATES=1: an initiative whose brief is the default template's text, nothing filled in.
+  ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { 'GRA-14': initiative('GRA-14', 'Mentor feedback loop', { brief: SEED_TEMPLATES[0].body, horizon: 'Next', owner: 'dan@example.com' }) } : {}),
+  // An empty brief: the level's default brief template applies, or Lorekeeper's layout when there is none.
+  'GRA-15': initiative('GRA-15', 'Mentor exit interviews', { horizon: 'Next', owner: 'dan@example.com' }),
 };
 const epics = {
   'GRA-20': epic('GRA-20', 'Matching queue', { brief: 'Match mentors through a queue.', initiative: 'GRA-12', version: 2 }),
@@ -383,6 +412,7 @@ const epics = {
   // that was OLD-1 too, so `OLD-1` names the epic by its key and the story by its external reference.
   ...(process.env.REEVE_FAKE_COLLISION === '1' ? { 'OLD-1': epic('OLD-1', 'Legacy matching', { brief: 'Matching as it was before the queue.' }) } : {}),
   'GRA-22': epic('GRA-22', 'Session feedback', { brief: 'Mentees rate each mentoring session after it ends.', external_ref: 'PRM-1', promise: { fact: { on: '2026-11-17', by: 'dan@example.com', at: NOW, to: 'the mentoring board' }, due: 'next_sprint', past: false } }),
+  ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { 'GRA-23': epic('GRA-23', 'Feedback digest', { brief: SEED_TEMPLATES[2].body, initiative: 'GRA-14' }) } : {}),
 };
 const decision7 = { id: 7, on: 'GRA-20', on_type: 'epic', title: 'Queue or cron', decider: 'dan@example.com', due: null, reversibility: null, record: null, pr_url: null, check: { kind: 'unchecked' }, checked_at: null, closed: null, created_at: NOW, version: 1 };
 // Closed without a record: listed by `decision ls`, never open, never a readiness reason (kb/ADR-0003 R3).
@@ -390,7 +420,7 @@ const decision8 = { ...decision7, id: 8, title: 'Match by postcode', closed: { a
 const HORIZONS = ['Now', 'Next', 'Later', "Won't do"];
 const NOT_ALLOWED = 'nobody@example.com';
 const stories = {
-  'GRA-31': story('GRA-31', 'Retry failed matches', { ...(process.env.REEVE_FAKE_QA === '1' ? { delivery: 'testing', owner: 'dan@example.com' } : {}), epic: 'GRA-20', criteria: [{ text: 'A failed match is retried up to three times', done: false }, { text: 'The third failure is reported to the coordinator', done: false }] }),
+  'GRA-31': story('GRA-31', 'Retry failed matches', { ...(process.env.REEVE_FAKE_QA === '1' ? { delivery: 'testing', owner: 'dan@example.com' } : {}), kind: 'chore', epic: 'GRA-20', criteria: [{ text: 'A failed match is retried up to three times', done: false }, { text: 'The third failure is reported to the coordinator', done: false }] }),
   'GRA-32': story('GRA-32', 'Show match history', { epic: 'GRA-20' }),
   // Marked urgent (kb/ADR-0017): its own mark is its urgent source, so `story ls --urgent` lists it.
   'GRA-40': story('GRA-40', 'Matching crashes when a mentor has no timezone', { urgent_mark: { at: NOW, by: 'dan@example.com', reason: 'mentors cannot be matched', expires_at: '2026-11-03T09:00:00Z', active: true, done: false }, urgent_sources: [{ key: 'GRA-40', item: 'story' }] }),
@@ -433,10 +463,10 @@ const itemsOf = () => state.items || {};
 const find = (table, key) => itemsOf()[key] || table[key]
   || Object.values({ ...table, ...itemsOf() }).find((x) => x.external_ref === key && (x.key in table || kindOf(x) === kindOf(Object.values(table)[0])))
   || error('not_found', `no item ${key}`);
-// --external-ref is set once: the same value again is a no-op, another value is refused.
+// --external-ref is set once: the same value again is a no-op, another value is the planner's validation error.
 const refOf = (item) => {
   if (f['external-ref'] === undefined) return item.external_ref ?? null;
-  if (item.external_ref && item.external_ref !== f['external-ref']) emit({ outcome: 'refused', reasons: [{ reason: 'external_ref_already_set' }] }, 2);
+  if (item.external_ref && item.external_ref !== f['external-ref']) error('validation', `${item.key} already has external reference ${item.external_ref}; it cannot be changed`);
   return f['external-ref'];
 };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
@@ -564,7 +594,7 @@ const linksOf = (key, st = state) => (st.links || []).filter((l) => l.from === k
   .map((l) => {
     const out = l.from === key || l.type === 'relates_to';
     const other = anyItem(l.from === key ? l.to : l.from);
-    return { type: l.type, direction: out ? 'out' : 'in', label: LINK_LABELS[l.type][out ? 0 : 1], item: { key: other.key, level: kindOf(other), title: other.title } };
+    return { type: l.type, direction: out ? 'out' : 'in', label: LINK_LABELS[l.type][out ? 0 : 1], item: { key: other.key, level: kindOf(other), kind: other.kind ?? null, title: other.title } };
   })
   .sort((a, b) => (Object.keys(LINK_LABELS).indexOf(a.type) - Object.keys(LINK_LABELS).indexOf(b.type)) || ((a.direction === 'in') - (b.direction === 'in'))
     || byKeyNumber(a.item.key, b.item.key) || (a.item.key < b.item.key ? -1 : a.item.key > b.item.key ? 1 : 0));
@@ -589,17 +619,24 @@ const addWeb = (st, key, title, url) => {
   return { link, created: true, list };
 };
 const WEB_TITLE = "a web link's title must be 1 to 200 characters on one line, with no tab or other control character";
-const WEB_URL = "a web link's URL must start with http:// or https://, be at most 1000 characters and hold no user name or password";
+// One message per URL fault, naming only the rule broken (reeve-planning domain/web_link.rs).
+const WEB_NOT_WEB = "a web link's URL must start with http:// or https://";
+const WEB_INVALID = "a web link's URL is not a valid address: check it for spaces or typos";
+const WEB_CREDENTIALS = "a web link's URL must not hold a user name or password (the part before the @)";
+const WEB_TOO_LONG = "a web link's URL must be at most 1000 characters after URL encoding";
 const webSameUrl = (titled) => `this item already has a web link to that URL, titled ${JSON.stringify(titled)}: remove it first, then add it with the new title`;
 const SELF_LINK = 'an item cannot have an item link to itself';
 // The title as stored (trimmed), or null: 1 to 200 characters, none a control character or a line or paragraph separator.
 const webTitle = (raw) => { const t = raw.trim(); const n = [...t].length; return n >= 1 && n <= 200 && !/[\p{Cc}\u2028\u2029]/u.test(t) ? t : null; };
-// The URL as stored (the parser's serialisation), or null: http or https with a host, no user name or password, at
-// most 1 000 characters.
+// { url } as stored (the parser's serialisation), or { message } for the rule it breaks: http or https with a host, no
+// user name or password, at most 1 000 characters.
 const webUrl = (raw) => {
   let u;
-  try { u = new URL(raw.trim()); } catch { return null; }
-  return ['http:', 'https:'].includes(u.protocol) && u.hostname && !u.username && !u.password && [...u.href].length <= 1000 ? u.href : null;
+  try { u = new URL(raw.trim()); } catch { return { message: /^https?:\/\//i.test(raw.trim()) ? WEB_INVALID : WEB_NOT_WEB }; }
+  if (!['http:', 'https:'].includes(u.protocol)) return { message: WEB_NOT_WEB };
+  if (!u.hostname) return { message: WEB_INVALID };
+  if (u.username || u.password) return { message: WEB_CREDENTIALS };
+  return [...u.href].length > 1000 ? { message: WEB_TOO_LONG } : { url: u.href };
 };
 // Brief templates (handler/brief_templates.rs), kept in the run's state as the planner's BriefTemplateDto:
 // { id, level, name, body, is_default, version }. Names compare trimmed and lowercased; the list is initiative
@@ -627,7 +664,7 @@ const templateTaken = (there) => `the ${there.level} brief template #${there.id}
 // A template write: an admin's, decided on the state under its lock. `decide` changes the state it is given and
 // returns { value }, or { code, message, extra } for the planner's error; it never exits (the lock is held).
 const templateWrite = (decide) => {
-  if (!ADMIN) error('forbidden', 'forbidden');
+  if (!ADMIN) error('forbidden', 'only an admin can change brief templates');
   const r = withState(decide);
   if (r.code) error(r.code, r.message, r.extra);
   ok(r.value);
@@ -638,11 +675,11 @@ const NO_TEMPLATE = { code: 'not_found', message: 'not found' };
 // --no-template; else the level's default, when one is marked. A create replayed by its key is answered its item, so
 // a template that is gone by then refuses nothing; a key only another level used is not a replay, and is refused.
 const startingBrief = (level) => {
-  if ('brief' in f) return f.brief;
+  if ('brief' in f) return f.brief.trim() ? f.brief : ''; // a whitespace-only brief is stored as empty
   if (createKey(level) in state.creates) return '';
   if (f.template !== undefined) {
     const t = templateNamed(level, f.template);
-    return t ? t.body : error('validation', `no ${level} brief template is named ${JSON.stringify(f.template)}: \`reeve template ls --level ${level}\` lists them`);
+    return t ? t.body : error('validation', `no ${level} brief template is named ${JSON.stringify(f.template.trim())}: \`reeve template ls --level ${level}\` lists them`);
   }
   if (f['no-template']) return '';
   const d = templatesOf().find((t) => t.level === level && t.is_default);
@@ -797,13 +834,13 @@ if (['story create', 'story edit', 'epic create', 'epic edit'].includes(cmd)) {
 }
 logCall(); // valid: the call reached the planner (a refusal below is the planner's answer)
 if (process.env.REEVE_FAKE_SIGNIN === 'expired' && cmd !== 'auth status' && cmd !== 'update') error('unauthenticated', 'the session has expired; run `reeve auth login`');
-if (process.env.REEVE_FAKE_REFUSE && cmd.includes(process.env.REEVE_FAKE_REFUSE)) emit({ outcome: 'refused', reasons: [{ reason: 'no_criteria' }] }, 2);
+if (process.env.REEVE_FAKE_REFUSE && cmd.includes(process.env.REEVE_FAKE_REFUSE)) emit({ outcome: 'refused', overridable: true, reasons: [{ reason: 'no_criteria' }] }, 2);
 // A story's owner must be an allowed user (GRA-69); nobody@example.com stands for one who is not.
 if ((cmd === 'story create' || cmd === 'story edit') && f.owner === NOT_ALLOWED) error('validation', `owner ${f.owner} is not an allowed user`);
-if (cmd === 'initiative create' && !HORIZONS.includes(f.horizon)) error('validation', `horizon ${f.horizon} is not one of the configured buckets`);
+if (cmd === 'initiative create' && !(createKey('initiative') in state.creates) && !HORIZONS.includes(f.horizon)) error('validation', `horizon ${f.horizon} is not one of the configured buckets`);
 // kb/ADR-0014 R5: a person opens and closes a sprint, writes goals and records confidence; an agent's token is refused.
 // kb/ADR-0025 R2: so does setting, changing or clearing a promise.
-if (['sprint open', 'sprint close', 'goal add', 'goal edit', 'goal rm', 'goal confidence', 'story promise', 'epic promise'].includes(cmd)) emit({ outcome: 'refused', reasons: [{ reason: 'interactive_only' }] }, 2);
+if (['sprint open', 'sprint close', 'goal add', 'goal edit', 'goal rm', 'goal confidence', 'story promise', 'epic promise'].includes(cmd)) emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'interactive_only' }] }, 2);
 if (cmd === 'story ls' && f.goal !== undefined && !/^(\d+|any|none)$/.test(f.goal)) error('validation', `--goal takes a goal id, any or none, got ${f.goal}`);
 // GET /stories?q= (kb/ADR-0021 R2): the text trimmed, 1 to 200 characters; sort=relevance needs it.
 if (cmd === 'story ls' && f.text !== undefined) { f.text = f.text.trim(); if (!f.text || [...f.text].length > 200) error('validation', 'story text must be 1..=200 characters'); }
@@ -857,8 +894,8 @@ const viewOf = (sp) => ({ sprint: sprintDto(sp), counts: countsOf(sp), upkeep_li
 const goalFor = (id, op) => {
   const g = allGoals().find((x) => String(x.id) === id) || error('not_found', `no goal ${id}`);
   const st = sprints[g.sprint_id].state;
-  if (st === 'closed') emit({ outcome: 'refused', reasons: [{ reason: 'sprint_closed' }] }, 2);
-  if (op === 'suggest' && st !== 'active') emit({ outcome: 'refused', reasons: [{ reason: 'sprint_not_active' }] }, 2);
+  if (st === 'closed') emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'sprint_closed' }] }, 2);
+  if (op === 'suggest' && st !== 'active') emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'sprint_not_active' }] }, 2);
   return g;
 };
 const saveGoal = (g) => withState((st) => { (st.goals ||= {})[g.id] = g; return g; });
@@ -881,6 +918,21 @@ const promisedMatches = (which, p) => {
       : which === 'overdue' ? st === 'overdue' : st === 'open' || st === 'overdue';
 };
 const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
+
+// An item's activity feed (reeve-protocol ActivityEntryDto rows, the server's words in `text`), newest first, canned: its creation, then edits
+// (GRA-31 has 60 entries, so the default of 50 cuts; another seeded item 3, an item this run made 1). No skill reads
+// activity, so the fake's writes append nothing. The key is looked up at the requested level only, as the real CLI does.
+const activityOf = (entityType) => {
+  const item = resolveRef(p0, entityType) || error('not_found', `no ${entityType} ${p0}`);
+  const n = f.limit === undefined ? 50 : Number(f.limit);
+  const count = item.key === 'GRA-31' ? 60 : [stories, epics, initiatives].some((t) => item.key in t) ? 3 : 1;
+  const created = entityType === 'story' ? { title: item.title, kind: item.kind } : { title: item.title };
+  const edited = entityType === 'initiative' ? {} : { fields: ['title'] };
+  return Array.from({ length: count }, (_, k) => count - k).map((i) => ({
+    id: i, at: new Date(Date.parse('2026-10-19T16:45:00Z') + (i - 1) * 60000).toISOString().replace('.000', ''), actor: 'dan@example.com', via: 'interactive', entity_type: entityType, entity_key: item.key,
+    action: i === 1 ? 'created' : 'edited', payload: i === 1 ? created : edited, text: i === 1 ? `created ${entityType} ${item.key}` : 'changed the title',
+  })).slice(0, n);
+};
 
 ({
   // REEVE_FAKE_CLI_CURRENT / REEVE_FAKE_CLI_SERVER set the two builds (40 hex characters); unset, both are null.
@@ -925,6 +977,10 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const served = servedBy(s).map(({ goal: g, via }) => ({ goal: g, starts_on: sp.starts_on, ends_on: sp.ends_on, via }));
     ok({ story: withLinks(withGoals(withPromise(s))), epic: e, initiative: i, required_decisions: required, blockers: blockedByOf(s).map((k) => { const b = storyOf(k); return { key: k, title: b.title, delivery: b.delivery, owner: b.owner ?? null }; }), comments: [comment(1, 'sam@example.com', 'Coordinators want to see every retry.', { on_story: s.key }), ...thread({ on_story: s.key })], readiness: readinessOf(s), goals: served, attachments: attachmentsOf(s) });
   },
+  // GET /<level>/<key> then GET /activity?entity_type&entity_key&limit: the item's ActivityEntryDto rows, newest first; --limit 1 to 500 (default 50).
+  'story activity': () => ok(activityOf('story')),
+  'epic activity': () => ok(activityOf('epic')),
+  'initiative activity': () => ok(activityOf('initiative')),
   'story show': () => ok(withLinks(withGoals(withPromise(find(stories, p0))))),
   // POST and DELETE /stories/<key>/blocks: the answer is empty; a block that is there, or one that is not, changes nothing.
   'story block': () => { const s = storyNamed(p0); const b = storyNamed(f.by); if (!s.blocked_by.includes(b.key)) save({ ...s, blocked_by: [...s.blocked_by, b.key] }); ok({}); },
@@ -936,7 +992,8 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const x = anyItem(p0);
     if ('url' in f) {
       const title = webTitle(f.title) ?? error('validation', WEB_TITLE);
-      const url = webUrl(f.url) ?? error('validation', WEB_URL);
+      const { url, message } = webUrl(f.url);
+      if (message) error('validation', message);
       const r = withState((st) => addWeb(st, x.key, title, url));
       ok(r.other === undefined ? r.list : error('validation', webSameUrl(r.other)));
     }
@@ -950,7 +1007,7 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
   'link rm': () => {
     const x = anyItem(p0);
     if ('url' in f) {
-      const url = webUrl(f.url) || f.url.trim();
+      const url = webUrl(f.url).url || f.url.trim();
       ok(withState((st) => ((st.web ||= {})[x.key] = webLinksOf(x.key, st).filter((w) => w.url !== url))));
     }
     const type = LINK_NAMES[pos[1]];
@@ -973,12 +1030,20 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const s = find(stories, p0);
     const active = (d) => ['in_progress', 'in_review', 'testing'].includes(d);
     const to = pos[1].replace('-', '_'); // the CLI argument is kebab, the stored delivery snake_case like the planner's
+    // The planner checks the version first (handler/moves.rs: a conflict, exit 1), then the move rules.
+    if (f.version !== undefined && Number(f.version) !== s.version) error('conflict', `${s.key} is at version ${s.version}, not ${f.version}`, { current: s.version });
+    // A move to the story's current state is the planner's Moved::Unchanged: the story as it is, no version bump
+    // (done to done too, unless it names another resolution).
+    if (to === s.delivery && (to !== 'done' || !f.resolution || f.resolution === s.resolution)) ok(s);
     // Only REEVE_FAKE_BLOCKED refuses: seeded stories are often not ready (untriaged), and scenarios start them.
     if (process.env.REEVE_FAKE_BLOCKED === s.key && active(to) && !active(s.delivery))
       emit({ outcome: 'refused', overridable: true, reasons: readinessOf(s).reasons }, 2);
-    if (to === 'done' && !['completed', 'dropped'].includes(f.resolution)) error('validation', 'moving to done needs --resolution completed or dropped');
+    // items.rs: done needs a resolution (ResolutionRequired), and completed needs active work (kb/ADR-0002 R4,
+    // CompletedNeedsActiveOrigin). Delivery rules no override gets past, so `overridable: false`, as the CLI's `finish` writes it.
+    if (to === 'done' && !f.resolution) emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'resolution_required' }] }, 2);
+    if (to === 'done' && f.resolution === 'completed' && !active(s.delivery)) emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'completed_needs_active_origin' }] }, 2);
     const owner = s.owner ?? (active(to) ? 'dan@example.com' : null); // the planner's rule; dan is auth status's email
-    ok(save({ ...(f.version ? bump(s) : { ...s, version: s.version + 1 }), delivery: to, resolution: to === 'done' ? f.resolution : null, owner }));
+    ok(save({ ...s, version: s.version + 1, delivery: to, resolution: to === 'done' ? f.resolution : null, owner }));
   },
   // The CLI reads the story, then sends every criterion with only the named done flags changed (GRA-577) under the
   // required --version. A --version that is not the story's is a `conflict` first; then a position out of range or
@@ -1153,8 +1218,8 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     // As `WebLink::new`: the title is judged first and a bad one is reported alone; the URL only under a good title.
     const web = plan.web_links.map((w) => {
       const title = webTitle(w.title);
-      const url = title === null ? null : webUrl(w.url);
-      if (title === null) errors.push(`${webAt(w)}: ${WEB_TITLE}`); else if (url === null) errors.push(`${webAt(w)}: ${WEB_URL}`);
+      const { url = null, message } = title === null ? {} : webUrl(w.url);
+      if (title === null) errors.push(`${webAt(w)}: ${WEB_TITLE}`); else if (message) errors.push(`${webAt(w)}: ${message}`);
       pending.push([w.on, null, `${webAt(w)}: on ${q(w.on)}`]);
       return url === null ? null : { title, url };
     });
@@ -1268,10 +1333,9 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     Object.assign(cur, { name: t.name, body: t.body, version: cur.version + 1 });
     return { value: cur };
   }),
-  // DELETE /brief-templates/<id>: the answer is empty; removing the default leaves its level with none.
+  // DELETE /brief-templates/<id>: the answer is empty, also for an id that is not there; removing the default leaves its level with none.
   'template rm': () => templateWrite((st) => {
-    if (!templatesOf(st).some((t) => String(t.id) === p0)) return NO_TEMPLATE;
-    st.templates = st.templates.filter((t) => String(t.id) !== p0);
+    st.templates = templatesOf(st).filter((t) => String(t.id) !== p0);
     return { value: {} };
   }),
   // POST and DELETE /brief-templates/<id>/default: the mark moves to this template, or comes off it; the version stays.

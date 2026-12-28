@@ -90,11 +90,21 @@
 (defn log-rejected [patterns text]
   (distinct (concat (log-matches patterns text) (log-matches patterns (normalize-global-flags text)))))
 
+;; `:brief-expects {"GRA-14" [regex …]}`: patterns the brief each named item holds at the end of the
+;; run, read from the fake's state file, so a later edit that drops an answer fails.
+(defn brief-missing [brief-expects state-text]
+  (let [items (get (when-not (str/blank? state-text) (json/parse-string state-text)) "items")]
+    (for [[k pats] brief-expects
+          :let [brief (get-in items [k "brief"] "")]
+          p pats :when (not (re-find (re-pattern p) brief))]
+      (str "brief of " k ": " p))))
+
 ;; A scenario's patterns against a run's output and fake log: what is missing, what must not appear.
-(defn check [{:keys [expects rejects log-expects log-rejects]} output log-text]
+(defn check [{:keys [expects rejects log-expects log-rejects brief-expects]} output log-text & [state-text]]
   {:missing (concat (filter #(not (re-find (re-pattern %) output)) expects)
                     (map #(str "log: " %)
-                         (remove (set (log-matches log-expects log-text)) log-expects)))
+                         (remove (set (log-matches log-expects log-text)) log-expects))
+                    (brief-missing brief-expects (or state-text "")))
    :present (concat (filter #(re-find (re-pattern %) output) (or rejects []))
                     (map #(str "log: " %) (log-rejected log-rejects log-text)))})
 
@@ -125,7 +135,9 @@
                                              ["--" prompt]))
             output (str out err)
             log-text (if log (slurp log) "")
-            {:keys [missing present]} (check scenario output log-text)]
+            state-file (when log (str log ".state"))
+            state-text (if (and state-file (fs/exists? state-file)) (slurp state-file) "")
+            {:keys [missing present]} (check scenario output log-text state-text)]
         {:name name
          :passed (and (empty? missing) (empty? present))
          :missing missing

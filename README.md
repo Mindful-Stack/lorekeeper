@@ -523,6 +523,14 @@ Checks include: manifest parses + workspace pointer resolves + KB pointer resolv
 
 Exits non-zero if errors are found; surfaces each with a file:line reference and suggested fix.
 
+## Manual skills
+
+These run only when you ask for them. No hook, router row or `/lore:review` step starts them.
+
+| Skill | What it does |
+|-------|--------------|
+| `drift-check` | "Are the comments and docs still true?" on the current branch: comments near changed code, prose naming removed symbols or paths, living docs, the PR body. Gatherer: `node <plugin-root>/scripts/drift-check.js` |
+
 ## Skills (Auto-Invoked)
 
 These skills trigger automatically when relevant:
@@ -746,10 +754,4 @@ To be asked before any refresh, set `KNOWLEDGE_AUTO_REFRESH=0`.
 
 ### Versioning policy
 
-Follows [semantic versioning](https://semver.org/). **Every PR that changes plugin contents must bump the version in the same PR** — the Claude Code updater compares manifest versions, not git SHAs. Skip the bump and `/plugin update lore@witan` short-circuits on every user's machine, leaving cached installs running the old code.
-
-- **PATCH** — fixes, internal refactors, doc-only changes
-- **MINOR** — new commands/skills/agents, additive options
-- **MAJOR** — renamed/removed commands, config or manifest schema changes
-
-Keep the version in sync across `.claude-plugin/plugin.json`, `package.json`, and the lorekeeper entry in the [Witan marketplace](https://github.com/Mindful-Stack/witan) manifest (the one the updater actually compares — needs a companion PR there).
+Follows [semantic versioning](https://semver.org/). **PRs leave the version alone; a release PR bumps it once**, because the Claude Code updater compares manifest versions, not git SHAs: a release without a bump leaves every cached install on the old code. The checklist (semver categories, the four manifests, tagging) is in [CLAUDE.md](CLAUDE.md#version-bumps-happen-once-per-release).

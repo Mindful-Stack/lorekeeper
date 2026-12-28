@@ -51,7 +51,9 @@
 // `kind`, `delivery`, `reversibility` or `type` are the CLI's own `internal` error, nothing sent; a number, a boolean
 // or (where the field is required) a null where a string goes is read as its text, as YAML reads any scalar.
 // Brief templates (Reeve CLI 0.9.0): `template ls [--level initiative|epic]`, `template show <ID>`, and an admin's
-// `template create|edit|rm|default`, kept in the state file; nothing is seeded. The fake stands for a member's token,
+// `template create|edit|rm|default`, kept in the state file; nothing is seeded, except under REEVE_FAKE_TEMPLATES=1 (GRA-916):
+// initiative templates Scenario (the default) and Bet, an epic template Outline (the default), and initiative GRA-14 and
+// epic GRA-23 whose briefs are the default template's text, unfilled. The fake stands for a member's token,
 // so the four writes answer `forbidden`, exit 2; REEVE_FAKE_ROLE=admin makes it an admin's (`auth status` says so) and
 // the writes follow the planner's rules (handler/brief_templates.rs): a name of 1 to 100 characters on one line, unique
 // at its level whatever its case; a body that is not blank; a create that is there with the same body changes nothing
@@ -80,8 +82,16 @@ const logCall = () => { if (log) fs.appendFileSync(log, logged().replace(/[\r\n\
 // `<level> <idempotency key>`, `createKey`),
 // items: { <KEY>: <the item as last written> }, decisions: { <id>: <the decision as last linked> } }. Updates
 // run under an exclusive lock file, so parallel calls neither share an id nor lose a replay entry.
+// REEVE_FAKE_TEMPLATES=1: what a planner with brief templates marked holds (GRA-916). The bodies are what an admin wrote.
+const SEED_TEMPLATES = [
+  { id: 1, level: 'initiative', name: 'Scenario', body: '## Audience\n\nWho this is for.\n\n## Problems\n\nWhat goes wrong today.\n\n## Outcomes\n\nWhat is true when it is done.\n', is_default: true, version: 1 },
+  { id: 2, level: 'initiative', name: 'Bet', body: '## Bet\n\nWhat we think is true.\n\n## Evidence\n\nWhy.\n', is_default: false, version: 1 },
+  // Its placeholder says "decided", so an unfilled brief draws brief_cites_without_decision from template text alone.
+  { id: 3, level: 'epic', name: 'Outline', body: '## Done looks like\n\nWhat a user can do.\n\n## Boundaries\n\nWhat is out.\n\n## Decisions\n\nWhat was decided, and where it is recorded.\n', is_default: true, version: 1 },
+];
+const freshState = () => ({ next: 100, creates: {}, ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { templates: JSON.parse(JSON.stringify(SEED_TEMPLATES)), next_template: SEED_TEMPLATES.length } : {}) });
 function withState(fn) {
-  if (!log) return fn({ next: 100, creates: {} }); // no log, no run: nothing to replay
+  if (!log) return fn(freshState()); // no log, no run: nothing to replay
   const file = `${log}.state`;
   const lock = `${file}.lock`;
   for (let tries = 0; ; tries++) {
@@ -92,7 +102,7 @@ function withState(fn) {
   }
   try {
     let state;
-    try { state = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { state = { next: 100, creates: {} }; }
+    try { state = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { state = freshState(); }
     const result = fn(state);
     fs.writeFileSync(file, JSON.stringify(state));
     return result;
@@ -230,6 +240,7 @@ if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock')
     if (value !== undefined && !KEY_REF.test(value)) usage(`invalid value '${value}' for '${where}': invalid key: ${value}`);
   }
 }
+if (cmd === 'story mv' && f.resolution !== undefined && !['completed', 'dropped'].includes(f.resolution)) usage(`invalid value '${f.resolution}' for '--resolution <RESOLUTION>'\n  [possible values: completed, dropped]`);
 if (f.sort !== undefined && !['rank', 'relevance'].includes(f.sort)) usage(`invalid value '${f.sort}' for '--sort <SORT>'\n  [possible values: rank, relevance]`);
 if (f.version && !/^\d+$/.test(f.version)) usage(`invalid value '${f.version}' for '--version'`);
 if (f.due && !/^\d{4}-\d{2}-\d{2}$/.test(f.due)) usage(`invalid value '${f.due}' for '--due'`);
@@ -371,6 +382,10 @@ const story = (key, title, o = {}) => ({ key, title, kind: 'story', epic: null, 
 const initiatives = {
   'GRA-12': initiative('GRA-12', 'Faster mentor matching', { brief: 'Mentees wait too long for a mentor.', horizon: 'Next', owner: 'dan@example.com', version: 3 }),
   'GRA-13': initiative('GRA-13', 'Mentor onboarding', { brief: 'New mentors get started without help.', horizon: 'Now', owner: 'sam@example.com' }),
+  // REEVE_FAKE_TEMPLATES=1: an initiative whose brief is the default template's text, nothing filled in.
+  ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { 'GRA-14': initiative('GRA-14', 'Mentor feedback loop', { brief: SEED_TEMPLATES[0].body, horizon: 'Next', owner: 'dan@example.com' }) } : {}),
+  // An empty brief: the level's default brief template applies, or Lorekeeper's layout when there is none.
+  'GRA-15': initiative('GRA-15', 'Mentor exit interviews', { horizon: 'Next', owner: 'dan@example.com' }),
 };
 const epics = {
   'GRA-20': epic('GRA-20', 'Matching queue', { brief: 'Match mentors through a queue.', initiative: 'GRA-12', version: 2 }),
@@ -381,6 +396,7 @@ const epics = {
   // that was OLD-1 too, so `OLD-1` names the epic by its key and the story by its external reference.
   ...(process.env.REEVE_FAKE_COLLISION === '1' ? { 'OLD-1': epic('OLD-1', 'Legacy matching', { brief: 'Matching as it was before the queue.' }) } : {}),
   'GRA-22': epic('GRA-22', 'Session feedback', { brief: 'Mentees rate each mentoring session after it ends.', external_ref: 'PRM-1', promise: { fact: { on: '2026-11-17', by: 'dan@example.com', at: NOW, to: 'the mentoring board' }, due: 'next_sprint', past: false } }),
+  ...(process.env.REEVE_FAKE_TEMPLATES === '1' ? { 'GRA-23': epic('GRA-23', 'Feedback digest', { brief: SEED_TEMPLATES[2].body, initiative: 'GRA-14' }) } : {}),
 };
 const decision7 = { id: 7, on: 'GRA-20', on_type: 'epic', title: 'Queue or cron', decider: 'dan@example.com', due: null, reversibility: null, record: null, pr_url: null, check: { kind: 'unchecked' }, checked_at: null, closed: null, created_at: NOW, version: 1 };
 // Closed without a record: listed by `decision ls`, never open, never a readiness reason (kb/ADR-0003 R3).
@@ -430,10 +446,10 @@ const itemsOf = () => state.items || {};
 const find = (table, key) => itemsOf()[key] || table[key]
   || Object.values({ ...table, ...itemsOf() }).find((x) => x.external_ref === key && (x.key in table || kindOf(x) === kindOf(Object.values(table)[0])))
   || error('not_found', `no item ${key}`);
-// --external-ref is set once: the same value again is a no-op, another value is refused.
+// --external-ref is set once: the same value again is a no-op, another value is the planner's validation error.
 const refOf = (item) => {
   if (f['external-ref'] === undefined) return item.external_ref ?? null;
-  if (item.external_ref && item.external_ref !== f['external-ref']) emit({ outcome: 'refused', reasons: [{ reason: 'external_ref_already_set' }] }, 2);
+  if (item.external_ref && item.external_ref !== f['external-ref']) error('validation', `${item.key} already has external reference ${item.external_ref}; it cannot be changed`);
   return f['external-ref'];
 };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
@@ -784,13 +800,13 @@ if (['story create', 'story edit', 'epic create', 'epic edit'].includes(cmd)) {
 }
 logCall(); // valid: the call reached the planner (a refusal below is the planner's answer)
 if (process.env.REEVE_FAKE_SIGNIN === 'expired' && cmd !== 'auth status' && cmd !== 'update') error('unauthenticated', 'the session has expired; run `reeve auth login`');
-if (process.env.REEVE_FAKE_REFUSE && cmd.includes(process.env.REEVE_FAKE_REFUSE)) emit({ outcome: 'refused', reasons: [{ reason: 'no_criteria' }] }, 2);
+if (process.env.REEVE_FAKE_REFUSE && cmd.includes(process.env.REEVE_FAKE_REFUSE)) emit({ outcome: 'refused', overridable: true, reasons: [{ reason: 'no_criteria' }] }, 2);
 // A story's owner must be an allowed user (GRA-69); nobody@example.com stands for one who is not.
 if ((cmd === 'story create' || cmd === 'story edit') && f.owner === NOT_ALLOWED) error('validation', `owner ${f.owner} is not an allowed user`);
-if (cmd === 'initiative create' && !HORIZONS.includes(f.horizon)) error('validation', `horizon ${f.horizon} is not one of the configured buckets`);
+if (cmd === 'initiative create' && !(createKey('initiative') in state.creates) && !HORIZONS.includes(f.horizon)) error('validation', `horizon ${f.horizon} is not one of the configured buckets`);
 // kb/ADR-0014 R5: a person opens and closes a sprint, writes goals and records confidence; an agent's token is refused.
 // kb/ADR-0025 R2: so does setting, changing or clearing a promise.
-if (['sprint open', 'sprint close', 'goal add', 'goal edit', 'goal rm', 'goal confidence', 'story promise', 'epic promise'].includes(cmd)) emit({ outcome: 'refused', reasons: [{ reason: 'interactive_only' }] }, 2);
+if (['sprint open', 'sprint close', 'goal add', 'goal edit', 'goal rm', 'goal confidence', 'story promise', 'epic promise'].includes(cmd)) emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'interactive_only' }] }, 2);
 if (cmd === 'story ls' && f.goal !== undefined && !/^(\d+|any|none)$/.test(f.goal)) error('validation', `--goal takes a goal id, any or none, got ${f.goal}`);
 // GET /stories?q= (kb/ADR-0021 R2): the text trimmed, 1 to 200 characters; sort=relevance needs it.
 if (cmd === 'story ls' && f.text !== undefined) { f.text = f.text.trim(); if (!f.text || [...f.text].length > 200) error('validation', 'story text must be 1..=200 characters'); }
@@ -844,8 +860,8 @@ const viewOf = (sp) => ({ sprint: sprintDto(sp), counts: countsOf(sp), upkeep_li
 const goalFor = (id, op) => {
   const g = allGoals().find((x) => String(x.id) === id) || error('not_found', `no goal ${id}`);
   const st = sprints[g.sprint_id].state;
-  if (st === 'closed') emit({ outcome: 'refused', reasons: [{ reason: 'sprint_closed' }] }, 2);
-  if (op === 'suggest' && st !== 'active') emit({ outcome: 'refused', reasons: [{ reason: 'sprint_not_active' }] }, 2);
+  if (st === 'closed') emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'sprint_closed' }] }, 2);
+  if (op === 'suggest' && st !== 'active') emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'sprint_not_active' }] }, 2);
   return g;
 };
 const saveGoal = (g) => withState((st) => { (st.goals ||= {})[g.id] = g; return g; });
@@ -961,12 +977,20 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
     const s = find(stories, p0);
     const active = (d) => ['in_progress', 'in_review', 'testing'].includes(d);
     const to = pos[1].replace('-', '_'); // the CLI argument is kebab, the stored delivery snake_case like the planner's
+    // The planner checks the version first (handler/moves.rs: a conflict, exit 1), then the move rules.
+    if (f.version !== undefined && Number(f.version) !== s.version) error('conflict', `${s.key} is at version ${s.version}, not ${f.version}`, { current: s.version });
+    // A move to the story's current state is the planner's Moved::Unchanged: the story as it is, no version bump
+    // (done to done too, unless it names another resolution).
+    if (to === s.delivery && (to !== 'done' || !f.resolution || f.resolution === s.resolution)) ok(s);
     // Only REEVE_FAKE_BLOCKED refuses: seeded stories are often not ready (untriaged), and scenarios start them.
     if (process.env.REEVE_FAKE_BLOCKED === s.key && active(to) && !active(s.delivery))
       emit({ outcome: 'refused', overridable: true, reasons: readinessOf(s).reasons }, 2);
-    if (to === 'done' && !['completed', 'dropped'].includes(f.resolution)) error('validation', 'moving to done needs --resolution completed or dropped');
+    // items.rs: done needs a resolution (ResolutionRequired), and completed needs active work (kb/ADR-0002 R4,
+    // CompletedNeedsActiveOrigin). Delivery rules no override gets past, so `overridable: false`, as the CLI's `finish` writes it.
+    if (to === 'done' && !f.resolution) emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'resolution_required' }] }, 2);
+    if (to === 'done' && f.resolution === 'completed' && !active(s.delivery)) emit({ outcome: 'refused', overridable: false, reasons: [{ reason: 'completed_needs_active_origin' }] }, 2);
     const owner = s.owner ?? (active(to) ? 'dan@example.com' : null); // the planner's rule; dan is auth status's email
-    ok(save({ ...(f.version ? bump(s) : { ...s, version: s.version + 1 }), delivery: to, resolution: to === 'done' ? f.resolution : null, owner }));
+    ok(save({ ...s, version: s.version + 1, delivery: to, resolution: to === 'done' ? f.resolution : null, owner }));
   },
   // Stories with a like title, most alike first: text 8 to 200 characters (several words are one text), --limit 1 to 10 (default 5), open ones and done ones.
   'story similar': () => {

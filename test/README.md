@@ -307,7 +307,7 @@ reason, and a fake that answers otherwise is blamed with "fix test/fixtures/reev
 `REEVE_SMOKE_OUT` names a directory for every answer.
 
 `REEVE_FAKE_REFUSE=<text>` makes every command whose name contains `<text>` (e.g. `story create`)
-answer `{"outcome":"refused","reasons":[{"reason":"no_criteria"}]}` with exit 2, so a scenario can
+answer `{"outcome":"refused","overridable":true,"reasons":[{"reason":"no_criteria"}]}` with exit 2, so a scenario can
 check that a skill shows the reasons and stops that step. `decision link` never reports
 `accepted`/`not_accepted`: its check is `not_found`, or `proposed_pr_open` when `--pr` is passed.
 
@@ -316,21 +316,9 @@ in `story context` and `story mv` alike; `story mv` then refuses a start (exit 2
 and every other story moves freely, except that `done --resolution completed` is refused (exit 2,
 `overridable: false`, reason `completed_needs_active_origin`) unless the story is in progress, in
 review or testing (kb/ADR-0002 R4), and `done` without `--resolution` is refused `resolution_required`
-the same way. `--resolution` takes `completed` or `dropped` only; any other value, empty too, is a
-usage error. Dropped is allowed from any state. A move to the state a story is already in answers it
-unchanged, without a version bump, with one exception: `done` naming a different resolution than the
-story has re-resolves it, under the same rules (a completed story may become dropped; a dropped one is
-refused completed). A stale `--version` is a conflict (exit 1), checked before every refusal, as the
-planner does. Concurrent moves are the planner's own to test, not the fake's.
-
-`--external-ref` on a create or an edit, and `external_ref` in a plan, are checked as the planner's
-`check_item_ref` does: trimmed, 1 to 200 characters, key-shaped (`JPD-77`) and outside the `GRA-` key
-space, each a `validation` error otherwise. The trimmed value is what is stored and compared, so the
-same reference again with padding is a no-op. As in the planner, an edit checks it after sign-in and the
-version, a create only when the idempotency key makes a new item (a replay answers the first item), and a
-plan among each item's own rules, after its title. `story mv` takes the CLI's kebab
-argument (`in-progress`) and
-stores snake_case `delivery` (`in_progress`) like the planner; a story with no owner gets the signed-in
+the same way. `--resolution` takes `completed` or `dropped` only; any other value is a usage error.
+Dropped is allowed from any state, and a completed story may be re-resolved as dropped. A move to the
+state a story is already in answers it unchanged, without a version bump. `story mv` takes the CLI's kebab argument (`in-progress`) and stores snake_case `delivery` (`in_progress`) like the planner; a story with no owner gets the signed-in
 user as owner on entering an active state (in progress, in review, testing).
 
 `REEVE_FAKE_SIGNIN=expired` makes every call but `auth status` answer an `unauthenticated` error

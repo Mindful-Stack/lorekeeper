@@ -371,6 +371,8 @@ decides* in each skill), with the resolution the user gave, and confirms first (
   are refused `epic_closed`; a story already in it stays editable. A create replayed by its idempotency key answers
   the story it made, and an edit under a stale `--version` is a `conflict` first. Place the work in an open epic from
   `epic ls`, or ask the user whether to reopen the closed one.
+- **A closed epic keeps its brief.** `epic edit --brief`/`--brief-file` changing its brief is refused `epic_closed`
+  (kb/ADR-0036 R7); the brief sent unchanged and a new `--title` are taken, and reopening makes the brief editable again.
 - **Plans.** A plan story that names a closed epic is refused `epic_closed` (*Plans*): ask the user for an open
   epic for it, or whether to reopen the closed one.
 - **Reading closed epics.** `epic ls` lists open epics only, and so does the planner's MCP `list_epics`;

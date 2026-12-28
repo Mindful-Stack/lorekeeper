@@ -69,7 +69,8 @@
 // merge, and `epic reopen <KEY>` persist `closed` ({at, by, resolution, merged_into}, null while open) on the epic, with
 // clap's checks (one of --resolution and --into, --move-stories only with --into) and the planner's
 // rules (an epic with stories not done is refused `epic_has_open_stories`, unless a merge moves them; a closed epic is
-// refused `epic_closed` when closed another way, merged into, or given a story by a create or an edit). `epic ls`
+// refused `epic_closed` when closed another way, merged into, given a story by a create or an edit, or given a new
+// brief by `epic edit`). `epic ls`
 // lists open epics only, and closed ones too with --all; `apply` refuses a plan story under a closed epic before any
 // write. Nothing seeded is closed, unless REEVE_FAKE_CLOSED=1 (GRA-23, merged into GRA-20).
 // An item create's key is its level's (each level keeps its own keys, as the planner's tables do): a story, an epic
@@ -1143,7 +1144,9 @@ const activityOf = (entityType) => {
     ok(withLinks(e.closed ? save({ ...e, closed: null, version: e.version + 1 }) : e));
   },
   'epic create': () => { const brief = startingBrief('epic'); ok(mint((id) => epic(`GRA-${id}`, f.title, { brief, initiative: f.initiative || null, external_ref: f['external-ref'] || null }), 'epic')); },
-  'epic edit': () => { const e = find(epics, p0); ok(save({ ...bump(e), brief: f.brief ?? e.brief, title: f.title ?? e.title, initiative: f['no-initiative'] ? null : f.initiative ?? e.initiative, external_ref: refOf(e) })); },
+  // A closed epic keeps its brief (kb/ADR-0036 R7): after the version, a changed brief is refused `epic_closed`; the
+  // brief sent unchanged and a new title are taken, and a reopen makes it editable again.
+  'epic edit': () => { const e = find(epics, p0); const bumped = bump(e); if (e.closed && f.brief !== undefined && f.brief !== e.brief) refusedAs([{ reason: 'epic_closed', epic: e.key }]); ok(save({ ...bumped, brief: f.brief ?? e.brief, title: f.title ?? e.title, initiative: f['no-initiative'] ? null : f.initiative ?? e.initiative, external_ref: refOf(e) })); },
   'epic discovery': () => ok(save({ ...bump(find(epics, p0)), discovery_complete: f.complete ? { at: NOW, by: 'dan@example.com' } : null })),
   // --initiative (GRA-67): every decision on the initiative, on its epics and on their stories.
   'decision ls': () => {

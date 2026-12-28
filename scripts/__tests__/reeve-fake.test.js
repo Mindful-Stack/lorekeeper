@@ -1701,6 +1701,21 @@ test('a closed epic takes no story: create and edit into it are refused epic_clo
   assert.deepEqual([own.status, own.value.title], [0, 'Profile photos']);
 });
 
+test('a closed epic keeps its brief: a changed brief is refused epic_closed; the same brief and a title are taken; a reopen frees it', () => {
+  const call = session();
+  assert.equal(call(['epic', 'close', 'GRA-21', '--resolution', 'completed', '--json']).status, 0);
+  const e = call(['epic', 'show', 'GRA-21', '--json']).value;
+  const changed = call(['epic', 'edit', 'GRA-21', '--brief', 'A new brief', '--version', String(e.version), '--json']);
+  assert.deepEqual([changed.status, changed.outcome, changed.reasons, changed.overridable], [2, 'refused', [{ reason: 'epic_closed', epic: 'GRA-21' }], false]);
+  assert.equal(call(['epic', 'show', 'GRA-21', '--json']).value.brief, e.brief, 'the refused edit wrote nothing');
+  const same = call(['epic', 'edit', 'GRA-21', '--brief', e.brief, '--title', 'Renamed while closed', '--version', String(e.version), '--json']);
+  assert.deepEqual([same.status, same.value.title, same.value.brief], [0, 'Renamed while closed', e.brief]);
+  assert.equal(call(['epic', 'reopen', 'GRA-21', '--json']).status, 0);
+  const version = call(['epic', 'show', 'GRA-21', '--json']).value.version;
+  const reopened = call(['epic', 'edit', 'GRA-21', '--brief', 'A new brief', '--version', String(version), '--json']);
+  assert.deepEqual([reopened.status, reopened.value.brief], [0, 'A new brief']);
+});
+
 test('both keys are resolved first, then a merge into itself is a validation error however it is spelled', () => {
   const call = session();
   const missing = call(['epic', 'close', 'GRA-199', '--into', 'GRA-199', '--json']);

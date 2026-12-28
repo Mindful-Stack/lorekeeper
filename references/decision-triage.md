@@ -57,7 +57,9 @@ the request names is written and the rest is listed as proposals in the report):
   yes, as the skill's required-decision steps say); a behaviour doc rule, a standard node or an
   RFC outcome through **knowledge-update** (a reviewed PR to that doc or node, or the outcome
   linked where the household keeps RFCs); a dated line in the brief edit of the same run. Then
-  add its line under *Decisions* in the brief, naming the record, and point the known known at it.
+  add its line under *Decisions* in the brief (or the heading the brief already keeps its
+  decisions under; *Decisions* is appended only when it has none), naming the record, and point
+  the known known at it.
 - **Require a decision** (still open, consequential, blocking work): the skill's
   `reeve decision require` step, with a decider from the user and the reversibility classified
   first (above): `one-way` when undoing the choice costs more than a day or breaks something

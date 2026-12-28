@@ -817,7 +817,7 @@ a `validation` error (exit 1) with its message to show:
   "a web link's URL must start with http:// or https://", "a web link's URL is not a valid address:
   check it for spaces or typos" (it starts with `http://` or `https://` but does not parse or has
   no host), "a web link's URL must not hold a user name or password (the part before the @)" and "a
-  web link's URL must be at most 1000 characters". Show the message you get as it is and ask for a
+  web link's URL must be at most 1000 characters after URL encoding". Show the message you get as it is and ask for a
   corrected address; do not shorten, strip or rewrite a URL yourself and add it. Never add a URL that carries a secret in its path, query or fragment (a signed or
   share-token link): removing the web link does not remove it from the log; say why and leave it
   out.

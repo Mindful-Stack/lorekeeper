@@ -1010,7 +1010,7 @@ test('web links: a titled URL on an item, stored trimmed and in the parser\'s fo
   assert.equal(call(['link', 'add', 'GRA-31', '--url', 'https://example.com/wiki/Scenario', '--title', 'Another title', '--json']).status, 0);
   for (const [url, title, message] of [
     ['ftp://example.com/a', 'A', /a web link's URL must start with http:\/\/ or https:\/\//], ['https://user:secret@example.com/a', 'A', /must not hold a user name or password \(the part before the @\)/],
-    ['example.com/a', 'A', /must start with http/], ['https://', 'A', /is not a valid address: check it for spaces or typos/], ['http://exa mple.com', 'A', /not a valid address/], [`https://example.com/${'a'.repeat(1000)}`, 'A', /must be at most 1000 characters/],
+    ['example.com/a', 'A', /must start with http/], ['https://', 'A', /is not a valid address: check it for spaces or typos/], ['http://exa mple.com', 'A', /not a valid address/], [`https://example.com/${'a'.repeat(1000)}`, 'A', /must be at most 1000 characters after URL encoding$/],
     ['https://example.com/a', '   ', /title must be 1 to 200 characters on one line/], ['https://example.com/a', 'a'.repeat(201), /title must be 1 to 200/],
     ['https://example.com/a', 'two\nlines', /on one line/], ['https://example.com/a', 'a\ttab', /no tab or other control character/],
   ]) {
@@ -1408,6 +1408,16 @@ test('template edit goes under the version read and only a change raises it; rm 
   assert.deepEqual([gone.status, gone.envelope], [0, { outcome: 'ok', value: {} }], 'a second rm, and an id that never was, answer ok');
   assert.deepEqual(call(['template', 'rm', '99', '--json']).envelope, { outcome: 'ok', value: {} });
   assert.equal(call(templateArgs('initiative', 'Bet', 'body')).envelope.value.id, 3, 'an id is never given twice');
+});
+test('a template id is the number clap reads: 01 is template 1, and one past i64 is a usage error', () => {
+  const log = freshLog();
+  const call = (args) => runIn(log, args, ADMIN);
+  call(templateArgs('epic', 'Outline', 'b'));
+  assert.equal(call(['template', 'show', '01', '--json']).envelope.value.id, 1);
+  call(['template', 'rm', '01', '--json']);
+  assert.deepEqual(call(['template', 'ls', '--json']).envelope.value, [], 'rm 01 removed template 1');
+  const big = call(['template', 'rm', '9223372036854775808', '--json']);
+  assert.deepEqual([big.status, big.envelope], [1, null]);
 });
 test('template default marks one template per level and keeps the version; --clear takes the mark off', () => {
   const log = freshLog();

@@ -239,6 +239,11 @@ if (cmd === 'story ls') for (const n of ['limit', 'offset']) if (f[n] !== undefi
 // Sprint and goal ids are integers, a confidence one of three words and a verdict `<goal id>=<met|partly_met|missed>[:<note>]`:
 // clap's to check, so a malformed one is a usage error (exit 1) and reaches nothing.
 if ((cmd.startsWith('goal ') && cmd !== 'goal add') || (cmd === 'sprint show' && pos.length) || (cmd.startsWith('template ') && pos.length)) if (!/^\d+$/.test(pos[0])) usage(`invalid value '${pos[0]}' for '<ID>': invalid digit found in string`);
+// A template id is an i64: 01 is template 1, and a number past i64 is clap's error.
+if (cmd.startsWith('template ') && pos.length) {
+  if (BigInt(pos[0]) > 9223372036854775807n) usage(`invalid value '${pos[0]}' for '<ID>': number too large to fit in target type`);
+  pos[0] = String(BigInt(pos[0]));
+}
 // A brief template's level is initiative or epic, and a create takes its body inline or from a file: clap's to check.
 if (f.level !== undefined && !['initiative', 'epic'].includes(f.level)) usage(`invalid value '${f.level}' for '--level <initiative|epic>': \`${f.level}\` is neither initiative nor epic (a story has no brief template)`);
 if (cmd === 'template edit' && !['name', 'body', 'body-file'].some((n) => n in f)) usage('the following required arguments were not provided:\n  <--name <NAME>|--body <BODY>|--body-file <PATH>>');
@@ -568,7 +573,7 @@ const WEB_TITLE = "a web link's title must be 1 to 200 characters on one line, w
 const WEB_NOT_WEB = "a web link's URL must start with http:// or https://";
 const WEB_INVALID = "a web link's URL is not a valid address: check it for spaces or typos";
 const WEB_CREDENTIALS = "a web link's URL must not hold a user name or password (the part before the @)";
-const WEB_TOO_LONG = "a web link's URL must be at most 1000 characters";
+const WEB_TOO_LONG = "a web link's URL must be at most 1000 characters after URL encoding";
 const webSameUrl = (titled) => `this item already has a web link to that URL, titled ${JSON.stringify(titled)}: remove it first, then add it with the new title`;
 const SELF_LINK = 'an item cannot have an item link to itself';
 // The title as stored (trimmed), or null: 1 to 200 characters, none a control character or a line or paragraph separator.

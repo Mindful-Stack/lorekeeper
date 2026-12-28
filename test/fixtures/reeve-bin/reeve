@@ -61,9 +61,9 @@
 // error); else `--no-template` starts empty; else the level's default, when one is marked. A brief flag with
 // `--template`, and `--template` with `--no-template`, are usage errors. A create replayed by its idempotency key is
 // answered its item whatever happened to the template since. A plan never applies one.
-// Closing an epic (GRA-570): `epic close <KEY> --resolution completed|dropped|merged [--into <EPIC>] [--move-stories]`
-// and `epic reopen <KEY>` persist `closed` ({at, by, resolution, merged_into}, null while open) on the epic, with clap's
-// and the CLI's checks (merged needs --into, --move-stories needs --into, --into only with merged) and the planner's
+// Closing an epic (GRA-570): `epic close <KEY> --resolution completed|dropped`, or `--into <EPIC> [--move-stories]` for a
+// merge, and `epic reopen <KEY>` persist `closed` ({at, by, resolution, merged_into}, null while open) on the epic, with
+// clap's checks (one of --resolution and --into, --move-stories only with --into) and the planner's
 // rules (an epic with stories not done is refused `epic_has_open_stories`, unless a merge moves them; a closed epic is
 // refused `epic_closed` when closed another way, merged into, or given a story by a create or an edit). `epic ls`
 // lists open epics only, and closed ones too with --all; `apply` refuses a plan story under a closed epic before any
@@ -143,7 +143,7 @@ const SPEC = {
   'initiative findings': { pos: 1 },
   'epic show': { pos: 1 },
   'epic ls': { pos: 0, val: ['initiative'], bool: ['all'] },
-  'epic close': { pos: 1, val: ['resolution', 'into'], bool: ['move-stories'], req: ['resolution'] }, // GRA-570
+  'epic close': { pos: 1, val: ['resolution', 'into'], bool: ['move-stories'] }, // GRA-570
   'epic reopen': { pos: 1 },
   'epic create': { pos: 0, val: ['idempotency-key', 'title', 'initiative', 'brief', 'brief-file', 'template', 'external-ref'], bool: ['no-template'], req: ['idempotency-key', 'title'] },
   'epic edit': { pos: 1, val: ['version', 'title', 'brief', 'brief-file', 'initiative', 'external-ref'], bool: ['no-initiative'], req: ['version'] },
@@ -238,12 +238,13 @@ if (cmd.startsWith('link ') || cmd === 'story block' || cmd === 'story unblock' 
     if (value !== undefined && !KEY_REF.test(value)) usage(`invalid value '${value}' for '${where}': invalid key: ${value}`);
   }
 }
-// `epic close` (GRA-570): the resolution is clap's value enum; merged requires --into and --move-stories requires --into
-// (clap), and --into with another resolution is the CLI's own `internal` error before any request (exit 1, not sent).
+// `epic close` (GRA-570): clap takes exactly one of --resolution (completed or dropped) and --into, and --move-stories
+// only with --into; --into is a merge.
 if (cmd === 'epic close') {
-  if (!['completed', 'dropped', 'merged'].includes(f.resolution)) usage(`invalid value '${f.resolution}' for '--resolution <RESOLUTION>'\n  [possible values: completed, dropped, merged]`);
-  if ((f.resolution === 'merged' || f['move-stories']) && f.into === undefined) usage('the following required arguments were not provided:\n  --into <EPIC>');
-  if (f.resolution !== 'merged' && f.into !== undefined) error('internal', '--into names the epic a merged epic went into: use it with --resolution merged');
+  if ((f.resolution === undefined) === (f.into === undefined)) usage('exactly one of --resolution <RESOLUTION> and --into <EPIC> is required');
+  if (f.resolution !== undefined && !['completed', 'dropped'].includes(f.resolution)) usage(`invalid value '${f.resolution}' for '--resolution <RESOLUTION>'\n  [possible values: completed, dropped]`);
+  if (f['move-stories'] && f.into === undefined) usage("the argument '--move-stories' cannot be used with '--resolution <RESOLUTION>'");
+  if (f.into !== undefined) f.resolution = 'merged';
 }
 if (f.sort !== undefined && !['rank', 'relevance'].includes(f.sort)) usage(`invalid value '${f.sort}' for '--sort <SORT>'\n  [possible values: rank, relevance]`);
 if (f.version && !/^\d+$/.test(f.version)) usage(`invalid value '${f.version}' for '--version'`);
@@ -440,14 +441,12 @@ const AT_CLOSE = { goals: [{ goal_id: 1, completed: 2, in_flight: 0, todo: 0, in
 const state = withState((st) => st);
 const itemsOf = () => state.items || {};
 // An item is found by its key, or by the external reference it was migrated from (`show PIB-30`).
-const find = (table, key) => itemsOf()[key] || table[key]
-  || Object.values({ ...table, ...itemsOf() }).find((x) => x.external_ref === key && (x.key in table || kindOf(x) === kindOf(Object.values(table)[0])))
-  || error('not_found', `no item ${key}`);
-// --external-ref is set once: the same value again is a no-op, another value is the planner's `validation` error
-// (handler/import.rs set_ref), exit 1.
+// An item of the table's level by its key or external reference, as last written in this run (resolveRef).
+const find = (table, key) => resolveRef(key, kindOf(Object.values(table)[0])) || error('not_found', `no item ${key}`);
+// --external-ref is set once: the same value again is a no-op, another value is refused.
 const refOf = (item) => {
   if (f['external-ref'] === undefined) return item.external_ref ?? null;
-  if (item.external_ref && item.external_ref !== f['external-ref']) error('validation', `${item.key} already has external reference ${item.external_ref}; it cannot be changed`);
+  if (item.external_ref && item.external_ref !== f['external-ref']) emit({ outcome: 'refused', reasons: [{ reason: 'external_ref_already_set' }] }, 2);
   return f['external-ref'];
 };
 const bump = (item) => (Number(f.version) === item.version ? { ...item, version: item.version + 1 } : error('conflict', `${item.key} is at version ${item.version}, not ${f.version}`, { current: item.version }));
@@ -495,15 +494,14 @@ const save = (item) => withState((state) => { (state.items ||= {})[item.key] = i
 // own keys (a key is one word, so the space keeps the two apart); any other create under its key.
 const createKey = (level) => (level ? `${level} ${f['idempotency-key']}` : f['idempotency-key']);
 // A create answers with the item built for a fresh id; the same key again (at the same level, for an item) replays
-// it, answered as it is now (the server re-reads the item), not as it was made.
+// the first answer.
 const mint = (build, level) => withState((state) => {
   const key = createKey(level);
   if (!(key in state.creates)) {
     state.creates[key] = build(state.next++);
     if (state.creates[key].key) (state.items ||= {})[state.creates[key].key] = state.creates[key];
   }
-  const v = state.creates[key];
-  return (v && v.key && (state.items || {})[v.key]) || v;
+  return state.creates[key];
 });
 // A decision as last linked in this run, else as seeded or created.
 const allDecisions = () => [decision7, decision8, ...createdDecisions()].map((d) => (state.decisions || {})[d.id] || d);
@@ -644,7 +642,7 @@ const startingBrief = (level) => {
   return d ? d.body : '';
 };
 // An epic close or reopen names an epic: any other item is not_found.
-const epicNamed = (ref) => { const x = find(epics, ref); return kindOf(x) === 'epic' ? x : error('not_found', 'not found'); };
+const epicNamed = (ref) => resolveRef(ref, 'epic') || error('not_found', 'not found');
 // A blocker is between two stories: any other item is not_found.
 const storyNamed = (ref) => { const x = find(stories, ref); return kindOf(x) === 'story' ? x : error('not_found', 'not found'); };
 // Comments made in this run, stored by idempotency key like any create, in the planner's CommentDto shape.
@@ -794,6 +792,8 @@ if (['story create', 'story edit', 'epic create', 'epic edit'].includes(cmd)) {
   // the key (`PRM-1` places a story in GRA-22).
   for (const flag of ['epic', 'initiative']) if (f[flag] !== undefined) f[flag] = (resolveRef(f[flag], flag) || error('not_found', `no ${flag} ${f[flag]}`)).key;
 }
+// A list filter names its epic or initiative as a write does; one that names nothing lists nothing.
+if (cmd === 'story ls' || cmd === 'epic ls') for (const flag of ['epic', 'initiative']) if (f[flag] !== undefined) f[flag] = (resolveRef(f[flag], flag) || { key: f[flag] }).key;
 logCall(); // valid: the call reached the planner (a refusal below is the planner's answer)
 if (process.env.REEVE_FAKE_SIGNIN === 'expired' && cmd !== 'auth status' && cmd !== 'update') error('unauthenticated', 'the session has expired; run `reeve auth login`');
 if (process.env.REEVE_FAKE_REFUSE && cmd.includes(process.env.REEVE_FAKE_REFUSE)) emit({ outcome: 'refused', reasons: [{ reason: 'no_criteria' }] }, 2);
@@ -1024,16 +1024,16 @@ const byKeyNumber = (a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]);
   // refuse the close, named in key order, unless a merge asks to move them into its target. The close raises the version.
   'epic close': () => {
     const e = epicNamed(p0);
-    const into = f.into === undefined ? null : epicNamed(f.into).key;
+    const target = f.into === undefined ? null : epicNamed(f.into); // --move-stories needs --into (checked above)
+    const into = target && target.key;
     if (into === e.key) error('validation', 'an epic cannot be merged into itself');
     if (e.closed) {
       if (e.closed.resolution === f.resolution && e.closed.merged_into === into) ok({ epic: withLinks(e), moved: [] });
       refusedAs([{ reason: 'epic_closed', epic: e.key }]);
     }
-    if (into && epicNamed(into).closed) refusedAs([{ reason: 'epic_closed', epic: into }]);
-    const open = Object.values({ ...stories, ...itemsOf() }).filter((s) => kindOf(s) === 'story' && s.epic === e.key && s.delivery !== 'done')
-      .sort((a, b) => byKeyNumber(a.key, b.key));
-    if (open.length && !(into && f['move-stories'])) refusedAs([{ reason: 'epic_has_open_stories', stories: open.map((s) => s.key) }]);
+    if (target && target.closed) refusedAs([{ reason: 'epic_closed', epic: into }]);
+    const open = all(stories, 'story').filter((s) => s.epic === e.key && s.delivery !== 'done').sort((a, b) => byKeyNumber(a.key, b.key));
+    if (open.length && !f['move-stories']) refusedAs([{ reason: 'epic_has_open_stories', stories: open.map((s) => s.key) }]);
     const closed = { ...e, closed: { at: NOW, by: 'dan@example.com', resolution: f.resolution, merged_into: into }, version: e.version + 1 };
     withState((st) => { for (const s of open) (st.items ||= {})[s.key] = { ...s, epic: into, version: s.version + 1 }; (st.items ||= {})[e.key] = closed; });
     ok({ epic: withLinks(closed), moved: open.map((s) => s.key) });

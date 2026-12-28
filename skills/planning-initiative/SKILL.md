@@ -138,11 +138,8 @@ argument.
    then `reeve apply <plan file> --json` once; read each epic's key from `value.items[]` by its
    name. A single epic is its single create, its brief written to a file first:
    `reeve epic create --initiative <KEY> --title <title> --brief-file <brief file> --idempotency-key planning-initiative:<KEY>:<run_id>:<n> --json`.
-   Only the plan's own check wrote nothing: a `validation` error that places each problem in the
-   plan. Show every problem it lists and apply again only as the reference says. Any other
-   failure, `epic_closed` and a later `validation` error included, may follow a partial write:
-   report the plan as possibly partly written, keep its id, and correct it and apply it again
-   under that id as the reference's *Plans* says.
+   A refused or failed apply: show every problem and apply again only as the reference's *Plans*
+   says.
 8. **Discovery mark.** Ask whether discovery is complete, or take the answer the request gave;
    only on yes run `reeve initiative discovery <KEY> --complete --version <latest version> --json`.
    No answer in a session that cannot ask leaves discovery open (not a stop: nothing is written).
@@ -167,14 +164,6 @@ single create (and the creates recording-decisions runs for this skill): every c
 plan, as one) takes the next number, and a retry of the same create or plan reuses its number.
 
 **Closed epics.** A closed epic (step 1's list, or a search hit read with `epic show`) is never
-reused and never given work: no story, no plan item and no decision goes into it. What it means for
-step 5 depends on `closed.resolution`:
-
-- `completed`: it counts as covering what the user asked for, when it does: "done in <key>, closed:
-  completed". Nothing new is created for that part unless the user asks for more.
-- `merged`: it points at `closed.merged_into`. Read that epic with `reeve epic show <KEY> --json`;
-  when it is open, it is the candidate to reuse (say "<key> was merged into <merged_into>"); when it
-  is closed too, follow its own `closed` the same way.
-- `dropped`: raise it with the user ("<key> covered this and was dropped: plan it again?"), and
-  create the epic only on their yes; in a session that cannot ask, leave it as a proposal, not
-  written.
+reused and never given work: no story, no plan item and no decision goes into it. Name it with its
+closing in the reference's words (for a merge, the epic it went into) and let the user say whether
+new work is needed; in a session that cannot ask, leave that work as a proposal, not written.

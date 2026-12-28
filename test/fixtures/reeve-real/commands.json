@@ -149,8 +149,8 @@
       "checks": [{ "at": "value", "all": { "key": "{{second_epic.key}}", "closed": null } }]
     },
     {
-      "row": "`reeve epic close <KEY> --resolution merged --into <EPIC> [--move-stories] --json`",
-      "argv": ["epic", "close", "{{merged_epic.key}}", "--resolution", "merged", "--into", "{{epic.key}}", "--move-stories", "--json"],
+      "row": "`reeve epic close <KEY> --into <EPIC> [--move-stories] --json`",
+      "argv": ["epic", "close", "{{merged_epic.key}}", "--into", "{{epic.key}}", "--move-stories", "--json"],
       "reads": ["value.epic.key", "value.epic.version", "value.epic.closed.at", "value.epic.closed.by", "value.epic.closed.resolution", "value.epic.closed.merged_into", "value.moved[]"],
       "types": { "value.epic.key": "string", "value.epic.version": "number", "value.epic.closed.at": "string", "value.epic.closed.by": "string", "value.epic.closed.resolution": "string", "value.epic.closed.merged_into": "string|null", "value.moved[]": "string" },
       "checks": [

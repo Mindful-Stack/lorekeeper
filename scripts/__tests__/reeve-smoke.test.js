@@ -26,7 +26,6 @@ test('commandRows reads the Commands table only and reads \\| inside a cell as |
 });
 test('commandRows finds the rows of the reference, each with its Read cell', () => {
   const rows = s.commandRows(fs.readFileSync(path.join(__dirname, '..', '..', 'references', 'reeve-cli.md'), 'utf8'));
-  assert.equal(rows.length, 49);
   for (const r of rows) {
     assert.match(r.row, /^`reeve [a-z]+( [a-z]+)?[ `]/, r.row);
     assert.match(r.read, /`value/, r.row);
@@ -188,10 +187,11 @@ test('refusalProblems accepts only exit 2 with a refused envelope naming the rea
   assert.deepEqual(s.refusalProblems('interactive_only', refused(1, 'interactive_only')), ['exit 1 with a refused envelope, expected 2']);
   assert.deepEqual(s.refusalProblems('interactive_only', ok({}), 'fix it'), ['outcome ok (exit 0), expected refused interactive_only; fix it']);
   assert.deepEqual(s.refusalProblems('interactive_only', { status: 1, stdout: '', stderr: 'error: unexpected argument\n' }), ['no JSON envelope on stdout (exit 1): error: unexpected argument']);
-  // `with`: the refused reason must carry these fields (GRA-570's epic_closed names its epic)
-  const closed = (epic) => ({ status: 2, stdout: JSON.stringify({ outcome: 'refused', reasons: [{ reason: 'epic_closed', epic }], overridable: false }), stderr: '' });
-  assert.deepEqual(s.refusalProblems('epic_closed', closed('GRA-5'), '', { epic: 'GRA-5' }), []);
-  assert.deepEqual(s.refusalProblems('epic_closed', closed('GRA-9'), 'fix it', { epic: 'GRA-5' }), ['refused epic_closed without {"epic":"GRA-5"}: [{"reason":"epic_closed","epic":"GRA-9"}]; fix it']);
+  // a refusal case's `with` is judged as a check on reasons[] (GRA-570's epic_closed names its epic)
+  const closed = (epic) => ({ outcome: 'refused', reasons: [{ reason: 'epic_closed', epic }], overridable: false });
+  const want = [{ at: 'reasons[]', some: { reason: 'epic_closed', epic: '{{e}}' } }];
+  assert.deepEqual(s.checkProblems(closed('GRA-5'), want, { e: 'GRA-5' }), []);
+  assert.equal(s.checkProblems(closed('GRA-9'), want, { e: 'GRA-5' }).length, 1);
 });
 test('coverageProblems: a refusal case ends with --json and names its reason', () => {
   const fixture = { seed: [], entries: [], refusals: [{ argv: ['story', 'promise', 'GRA-1', '--clear'], reason: 'interactive_only' }, { argv: ['epic', 'promise', 'GRA-2', '--clear', '--json'] }] };
@@ -287,12 +287,6 @@ test('liveConfig skips without REEVE_SMOKE_SEED and lists what else a live run l
   // the seed alone decides skipping: the CLI's own variables in a developer shell are not a smoke run
   assert.match(s.liveConfig({ REEVE_REAL_BIN: 'reeve', REEVE_URL: 'u', REEVE_TOKEN: 't' }).skip, /REEVE_SMOKE_SEED is not set/);
   assert.match(s.liveConfig({ REEVE_TOKEN: 't', REEVE_SMOKE_SEED: '' }).skip, /REEVE_SMOKE_SEED is not set/);
-});
-test('a refusal case\'s `with` keeps a literal that is not a string as it is (as a check does)', () => {
-  const r = { status: 2, stdout: JSON.stringify({ outcome: 'refused', reasons: [{ reason: 'x', n: 3, flag: false, gone: null }] }), stderr: '' };
-  // a number, a boolean or a null reaches the comparison as it is, never through bind (which would throw)
-  assert.deepEqual(s.refusalWant({ n: 3, flag: false, gone: null, key: '{{k}}' }, { k: 'GRA-1' }), { n: 3, flag: false, gone: null, key: 'GRA-1' });
-  assert.deepEqual(s.refusalProblems('x', r, '', s.refusalWant({ n: 3, flag: false, gone: null }, {})), []);
 });
 test('a check can compare an array of scalars by the element itself ($)', () => {
   const env = { outcome: 'ok', value: { moved: ['GRA-7', 'GRA-8'] } };

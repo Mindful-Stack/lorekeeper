@@ -61,13 +61,18 @@ function repoFromNames(homes, names) {
         || null;
 }
 
+// The manifest's name for the checkout at `root`: by its remote, the single repo, else its names.
+// drift-check reads it too, so both tools agree on which repo (and so which ADR home) it is.
+function repoOf(homes, root) {
+    return H.repoFromRemote(homes, root && G.originUrl(root))
+        || (homes.mode === 'single' ? homes.localHomes[0].repo : null)
+        || (root ? repoFromNames(homes, [G.repoName(root), path.basename(root)]) : null);
+}
+
 function selectFor({ cwd, repo: wanted, diffText, paths: given, prBody }) {
     const homes = H.resolveHomes(cwd);
     const root = G.gitRoot(cwd);
-    const repo = wanted
-        || H.repoFromRemote(homes, root && G.originUrl(root))
-        || (homes.mode === 'single' ? homes.localHomes[0].repo : null)
-        || (root ? repoFromNames(homes, [G.repoName(root), path.basename(root)]) : null);
+    const repo = wanted || repoOf(homes, root);
     if (!repo) throw new SelectionError('cannot tell which repo this is; pass --repo <name>');
     const local = homes.mode === 'single'
         ? homes.localHomes[0]
@@ -100,4 +105,4 @@ function selectFor({ cwd, repo: wanted, diffText, paths: given, prBody }) {
     return { repo, homes, picked, candidates };
 }
 
-module.exports = { selectFor, SelectionError };
+module.exports = { selectFor, repoOf, SelectionError };

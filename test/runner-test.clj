@@ -88,5 +88,29 @@
     (is (some #(re-find #"GRA-41" %) missing))
     (is (some #(re-find #"^log: \^story similar Upgrade" %) missing))))
 
+(defn- scenario [n] (first (filter #(= n (:name %)) (load-scenarios))))
+(defn- reject-of [n log-text re]
+  (some #(re-find re %) (:present (check (scenario n) "" log-text))))
+
+(deftest a-second-template-read-fails-every-template-scenario
+  ;; Catches the false pass where `template ls --json` and `--json template ls` both ran: the expect
+  ;; patterns see only the first form, so the duplicate has to be a reject (which normalizes flags).
+  (doseq [n ["reeve-planning-initiative-default-template" "reeve-planning-initiative-empty-brief"
+             "reeve-refining-epic-default-template"]]
+    (is (reject-of n "template ls --json\n--json template ls\n" #"template") n)
+    (is (reject-of n "template ls --json\ntemplate ls --level epic --json\n" #"template") n)
+    (is (not (reject-of n "template ls --json\nepic ls --json\n" #"template ")) n)))
+
+(deftest the-saved-brief-is-the-one-the-run-left
+  ;; Catches a check on attempted writes: an earlier edit that held every answer passes, though a
+  ;; later edit dropped them. The fake's state holds only the last brief.
+  (let [s {:brief-expects {"GRA-15" ["(?s)## Audience.*## Problems.*## Outcomes" "coordinators"]}}
+        state (fn [brief] (json/generate-string {"items" {"GRA-15" {"brief" brief}}}))
+        missing (fn [st] (:missing (check s "" "" st)))]
+    (is (empty? (missing (state "## Audience\n\ncoordinators\n\n## Problems\n\nx\n\n## Outcomes\n\ny"))))
+    (is (= 1 (count (missing (state "## Audience\n\nnobody\n\n## Problems\n\nx\n\n## Outcomes\n\ny")))))
+    (is (= 2 (count (missing (state "## Outcomes\n\ny\n\n## Audience\n\nnobody")))))
+    (is (= 2 (count (missing ""))) "no write at all")))
+
 (let [{:keys [fail error]} (run-tests)]
   (System/exit (if (zero? (+ fail error)) 0 1)))

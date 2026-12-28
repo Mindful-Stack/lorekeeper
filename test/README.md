@@ -112,6 +112,7 @@ Skills that drive the Reeve planner are tested against a fake `reeve` CLI,
 | `:env {"NAME" "value"}` | Merged last into the child's environment (the link scenario sets `REEVE_FAKE_LINK_CHECK`). |
 | `:allowed-tools [...]` | Added to the base allow-list, and lifts the base deny-list's entry for the same tool; reeve scenarios that write add `"Bash(reeve *)"` and `"Write"` (the skills write briefs and plans to a temporary file and pass it by path; `Bash(node *)` is already in the base list). |
 | `:log-expects [...]` / `:log-rejects [...]` | Regexes matched, multiline (`(?m)` prepended), against the fake log after the run; failures print as `log: <regex>`. A reject is also matched with each line's global flags (`--json`, `--ascii`) moved to the end, so `--json story edit …` cannot escape `^story edit `. Positive evidence that a command was executed, which a transcript match cannot give. |
+| `:brief-expects {"<KEY>" [...]}` | Regexes the brief of each named item must match at the end of the run, read from the fake's state file (the last brief written, not every attempt); failures print as `brief of <KEY>: <regex>`. A negative lookahead (`^(?s)(?!.*Who this is for)`) rejects text. |
 
 **Environment.** Every scenario, fake or not, runs with a fresh empty `REEVE_CONFIG_DIR` and
 without `REEVE_URL`, `REEVE_TOKEN` and `REEVE_BIN`, so a real `reeve` on the `PATH` can never
@@ -248,7 +249,11 @@ Answers use the planner's wire shapes:
   and a name keeps its level. `REEVE_FAKE_COLLISION=1` adds epic `OLD-1` (a key from an earlier
   prefix) and story GRA-49 migrated from a ticket that was `OLD-1` too, the one case where the two
   scopes name different items;
-- brief templates (reeve-planner 0.9.0): nothing is seeded; `template ls [--level initiative|epic]`
+- brief templates (reeve-planner 0.9.0): nothing is seeded unless `REEVE_FAKE_TEMPLATES=1` (GRA-916), which
+  adds initiative templates `Scenario` (the default) and `Bet`, an epic template `Outline` (the default, whose
+  placeholder says "decided"), initiative `GRA-14` and epic `GRA-23` (under GRA-14) whose briefs are the default
+  template's text with nothing filled in, also with no `REEVE_FAKE_LOG`. Initiative `GRA-15`, with an empty brief,
+  is always there. `template ls [--level initiative|epic]`
   and `template show <ID>` read the run's state file, and `template create|edit|rm|default` write
   it under the planner's rules (a name of 1 to 100 characters on one line, one per level whatever
   its case; a body that is not blank; a create that is there with the same body changes nothing; an
